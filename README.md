@@ -5,13 +5,13 @@ has no runtime dependencies and uses no `Unsafe`, JNI or native code.
 
 ```xml
 <dependency>
-  <groupId>org.libdbm</groupId>
+  <groupId>com.libdbm</groupId>
   <artifactId>libcompress</artifactId>
   <version>1.0.0</version>
 </dependency>
 ```
 
-The module is `org.libdbm.compress`.
+The module is `com.libdbm.compress`.
 
 ## Usage
 
@@ -159,11 +159,11 @@ mvn verify -Pinterop      # also the lz4, zstd and gzip tools
 mvn verify -Pfuzz         # 10^6 mutations per codec
 ```
 
-The JMH benchmarks under `src/test/java/org/libdbm/compress/benchmarks` compile only in the `bench` profile. JMH's
+The JMH benchmarks under `src/test/java/com/libdbm/compress/benchmarks` compile only in the `bench` profile. JMH's
 arguments go in `bench`, and `bench.main` runs one of the size tables instead:
 
 ```
 mvn -Pbench test-compile exec:exec -Dbench="ZSTDBenchmark -p input=bible.txt"
-mvn -Pbench test-compile exec:exec -Dbench.main=org.libdbm.compress.benchmarks.Ratios
-mvn -Pbench test-compile exec:exec -Dbench.main=org.libdbm.compress.benchmarks.Sizes
+mvn -Pbench test-compile exec:exec -Dbench.main=com.libdbm.compress.benchmarks.Ratios
+mvn -Pbench test-compile exec:exec -Dbench.main=com.libdbm.compress.benchmarks.Sizes
 ```

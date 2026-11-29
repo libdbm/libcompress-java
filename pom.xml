@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>org.libdbm</groupId>
+  <groupId>com.libdbm</groupId>
   <artifactId>libcompress</artifactId>
   <version>1.0.0</version>
   <packaging>jar</packaging>
@@ -56,7 +56,7 @@
     <!-- Mutation count per codec for the fuzz harness; the fuzz profile raises it. -->
     <fuzz.count>2000</fuzz.count>
     <!-- The JMH benchmarks under src/test compile only in the bench profile, which clears this exclude. -->
-    <exclude.bench>org/libdbm/compress/benchmarks/**</exclude.bench>
+    <exclude.bench>com/libdbm/compress/benchmarks/**</exclude.bench>
   </properties>
 
   <dependencies>
@@ -164,7 +164,7 @@
       </properties>
     </profile>
     <!-- JMH benchmarks and size tables: mvn -Pbench test-compile exec:exec -Dbench="ZSTD -f 1". bench.main runs
-         another main class from the test classpath, such as org.libdbm.compress.benchmarks.Sizes. -->
+         another main class from the test classpath, such as com.libdbm.compress.benchmarks.Sizes. -->
     <profile>
       <id>bench</id>
       <properties>
