@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>org.libdbm</groupId>
+  <artifactId>libcompress</artifactId>
+  <version>1.0.0</version>
+  <packaging>jar</packaging>
+
+  <name>libcompress</name>
+  <description>Pure-Java LZ4, Snappy, GZIP, DEFLATE, Zstandard and Brotli compression with no runtime dependencies.</description>
+  <url>https://github.com/libdbm/libcompress-java</url>
+
+  <licenses>
+    <license>
+      <name>BSD 3-Clause</name>
+      <url>https://opensource.org/license/bsd-3-clause</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <id>libdbm</id>
+      <name>libdbm</name>
+      <url>https://github.com/libdbm</url>
+    </developer>
+  </developers>
+
+  <scm>
+    <url>https://github.com/libdbm/libcompress-java</url>
+    <connection>scm:git:https://github.com/libdbm/libcompress-java.git</connection>
+    <developerConnection>scm:git:git@github.com:libdbm/libcompress-java.git</developerConnection>
+    <tag>HEAD</tag>
+  </scm>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <aircompressor.version>3.14</aircompressor.version>
+    <junit.version>6.0.3</junit.version>
+    <compiler.version>3.14.1</compiler.version>
+    <surefire.version>3.5.4</surefire.version>
+    <javadoc.version>3.12.0</javadoc.version>
+    <source.version>3.4.0</source.version>
+    <jmh.version>1.37</jmh.version>
+    <exec.version>3.5.1</exec.version>
+    <gpg.version>3.2.8</gpg.version>
+    <central.version>0.12.0</central.version>
+    <!-- Tests tagged "interop" (reference CLIs) and "large" run only in their profiles. A profile
+         replaces its tag with "none", which no test carries. -->
+    <exclude.interop>interop</exclude.interop>
+    <exclude.large>large</exclude.large>
+    <!-- Mutation count per codec for the fuzz harness; the fuzz profile raises it. -->
+    <fuzz.count>2000</fuzz.count>
+    <!-- The JMH benchmarks under src/test compile only in the bench profile, which clears this exclude. -->
+    <exclude.bench>org/libdbm/compress/benchmarks/**</exclude.bench>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <!-- The cross-decode oracle for LZ4, Snappy and Zstd; never on the runtime path. -->
+    <dependency>
+      <groupId>io.airlift</groupId>
+      <artifactId>aircompressor-v3</artifactId>
+      <version>${aircompressor.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>${compiler.version}</version>
+        <configuration>
+          <release>${maven.compiler.release}</release>
+          <!-- Test-only oracle aircompressor-v3 3.14 requires Java 25 bytecode; main JAR targets Java 21. -->
+          <testRelease>25</testRelease>
+          <testExcludes>
+            <testExclude>${exclude.bench}</testExclude>
+          </testExcludes>
+          <compilerArgs>
+            <arg>-Xlint:all</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>${surefire.version}</version>
+        <configuration>
+          <includes>
+            <include>**/*Tests.java</include>
+          </includes>
+          <excludedGroups>${exclude.interop},${exclude.large}</excludedGroups>
+          <systemPropertyVariables>
+            <fuzz.count>${fuzz.count}</fuzz.count>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <version>${javadoc.version}</version>
+        <configuration>
+          <!-- Every check, including the per-parameter @param/@return tags; any warning fails the build. -->
+          <doclint>all</doclint>
+          <failOnWarnings>true</failOnWarnings>
+          <failOnError>true</failOnError>
+        </configuration>
+        <executions>
+          <execution>
+            <id>javadoc</id>
+            <phase>package</phase>
+            <goals>
+              <goal>jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+        <version>${source.version}</version>
+        <executions>
+          <execution>
+            <id>sources</id>
+            <phase>package</phase>
+            <goals>
+              <goal>jar-no-fork</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <profile>
+      <id>interop</id>
+      <properties>
+        <exclude.interop>none</exclude.interop>
+      </properties>
+    </profile>
+    <profile>
+      <id>large</id>
+      <properties>
+        <exclude.large>none</exclude.large>
+      </properties>
+    </profile>
+    <profile>
+      <id>fuzz</id>
+      <properties>
+        <fuzz.count>1000000</fuzz.count>
+      </properties>
+    </profile>
+    <!-- JMH benchmarks and size tables: mvn -Pbench test-compile exec:exec -Dbench="ZSTD -f 1". bench.main runs
+         another main class from the test classpath, such as org.libdbm.compress.benchmarks.Sizes. -->
+    <profile>
+      <id>bench</id>
+      <properties>
+        <exclude.bench>none</exclude.bench>
+        <bench></bench>
+        <bench.main>org.openjdk.jmh.Main</bench.main>
+      </properties>
+      <dependencies>
+        <dependency>
+          <groupId>org.openjdk.jmh</groupId>
+          <artifactId>jmh-core</artifactId>
+          <version>${jmh.version}</version>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>default-testCompile</id>
+                <configuration>
+                  <annotationProcessorPaths>
+                    <path>
+                      <groupId>org.openjdk.jmh</groupId>
+                      <artifactId>jmh-generator-annprocess</artifactId>
+                      <version>${jmh.version}</version>
+                    </path>
+                  </annotationProcessorPaths>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <version>${exec.version}</version>
+            <configuration>
+              <executable>java</executable>
+              <classpathScope>test</classpathScope>
+              <commandlineArgs>-classpath %classpath ${bench.main} ${bench}</commandlineArgs>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <!-- Signs the jar, sources and javadoc and publishes them through the Central Portal: ./mvnw deploy -Prelease.
+         Needs a GPG key and a "central" server token; the release workflow supplies both from secrets. -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>${gpg.version}</version>
+            <executions>
+              <execution>
+                <id>sign</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+                <configuration>
+                  <!-- The passphrase comes from MAVEN_GPG_PASSPHRASE, with no terminal to prompt on in CI. -->
+                  <gpgArguments>
+                    <arg>--pinentry-mode</arg>
+                    <arg>loopback</arg>
+                  </gpgArguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>${central.version}</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>true</autoPublish>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+</project>
