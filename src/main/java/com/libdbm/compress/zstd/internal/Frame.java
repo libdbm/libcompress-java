@@ -4,10 +4,10 @@ import static com.libdbm.compress.internal.Views.INT;
 
 import java.util.Arrays;
 import com.libdbm.compress.Kind;
+import com.libdbm.compress.hash.XXH64;
 import com.libdbm.compress.internal.BlockDecompressor;
 import com.libdbm.compress.internal.Blocks;
 import com.libdbm.compress.internal.Malformed;
-import com.libdbm.compress.internal.XXH64;
 
 /**
  * Zstd frames (RFC 8878 section 3.1): the frame header, raw, RLE and compressed blocks, and the optional content
@@ -72,14 +72,14 @@ public final class Frame {
             return new Header(8, Integer.toUnsignedLong(u32(data, offset + 4)), false, -1, -1);
         }
         if (magic != MAGIC) {
-            throw Malformed.format("invalid Zstd magic number: 0x" + Integer.toHexString(magic));
+            throw Malformed.format("Invalid Zstd magic number: 0x" + Integer.toHexString(magic));
         }
         if (available < 5) {
             return null;
         }
         final var descriptor = data[offset + 4] & 0xFF;
         if ((descriptor & 0x08) != 0) {
-            throw Malformed.format("frame header descriptor reserved bit is set");
+            throw Malformed.format("Frame header descriptor reserved bit is set");
         }
         final var single = (descriptor & 0x20) != 0;
         final var checksum = (descriptor & 0x04) != 0;
@@ -104,7 +104,7 @@ public final class Frame {
             position += dictionaryBytes;
             if (id != 0) {
                 throw new Malformed(Kind.UNSUPPORTED,
-                        "dictionary compression (id=" + Long.toUnsignedString(id) + ") is not supported");
+                        "Dictionary compression (id=" + Long.toUnsignedString(id) + ") is not supported");
             }
         }
         var size = -1L;
@@ -177,7 +177,7 @@ public final class Frame {
         protected int decode(final byte[] input, final int offset, final int length, final byte[] output,
                 final int position, final int capacity) {
             if (length == 0) {
-                throw Malformed.format("input too short for Zstd frame");
+                throw Malformed.format("Input too short for Zstd frame");
             }
             final var end = offset + length;
             final var limit = position + capacity;
@@ -186,12 +186,12 @@ public final class Frame {
             while (ip < end) {
                 final var header = header(input, ip, end);
                 if (header == null) {
-                    throw Malformed.format("incomplete frame header");
+                    throw Malformed.format("Incomplete frame header");
                 }
                 ip += header.length();
                 if (header.skip() >= 0) {
                     if (header.skip() > end - ip) {
-                        throw Malformed.format("skippable frame exceeds input bounds");
+                        throw Malformed.format("Skippable frame exceeds input bounds");
                     }
                     ip += (int) header.skip();
                     continue;
@@ -210,14 +210,14 @@ public final class Frame {
                 var last = false;
                 while (!last) {
                     if (end - ip < 3) {
-                        throw Malformed.format("unexpected end of frame while reading block header");
+                        throw Malformed.format("Unexpected end of frame while reading block header");
                     }
                     final var field = (input[ip] & 0xFF) | (input[ip + 1] & 0xFF) << 8 | (input[ip + 2] & 0xFF) << 16;
                     ip += 3;
                     last = (field & 1) != 0;
                     final var size = field >>> 3;
                     if (size > block) {
-                        throw Malformed.format("block size " + size + " exceeds maximum " + block + " bytes");
+                        throw Malformed.format("Block size " + size + " exceeds maximum " + block + " bytes");
                     }
                     switch ((field >> 1) & 3) {
                         case 0 -> {
@@ -225,7 +225,7 @@ public final class Frame {
                                 throw Malformed.limit(capacity);
                             }
                             if (size > end - ip) {
-                                throw Malformed.format("raw block extends beyond input");
+                                throw Malformed.format("Raw block extends beyond input");
                             }
                             System.arraycopy(input, ip, output, op, size);
                             ip += size;
@@ -244,7 +244,7 @@ public final class Frame {
                         }
                         case 2 -> {
                             if (size > end - ip) {
-                                throw Malformed.format("compressed block extends beyond input data");
+                                throw Malformed.format("Compressed block extends beyond input data");
                             }
                             final var stop = (int) Math.min((long) op + block, Integer.MAX_VALUE);
                             try {
@@ -256,23 +256,23 @@ public final class Frame {
                             }
                             ip += size;
                         }
-                        default -> throw Malformed.format("reserved block type encountered");
+                        default -> throw Malformed.format("Reserved block type encountered");
                     }
                 }
                 if (header.checksum()) {
                     if (end - ip < 4) {
-                        throw Malformed.format("missing content checksum");
+                        throw Malformed.format("Missing content checksum");
                     }
                     final var expected = u32(input, ip);
                     ip += 4;
                     final var actual = (int) XXH64.hash(output, start, op - start, 0);
                     if (actual != expected) {
-                        throw Malformed.format("content checksum mismatch: expected=0x" + Integer.toHexString(expected)
+                        throw Malformed.format("Content checksum mismatch: expected=0x" + Integer.toHexString(expected)
                                 + ", actual=0x" + Integer.toHexString(actual));
                     }
                 }
                 if (header.size() >= 0 && op - start != header.size()) {
-                    throw Malformed.format("content size mismatch: expected " + header.size() + ", got "
+                    throw Malformed.format("Content size mismatch: expected " + header.size() + ", got "
                             + (op - start));
                 }
             }

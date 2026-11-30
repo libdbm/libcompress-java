@@ -42,10 +42,10 @@ public final class Varint {
         var count = 0;
         while (true) {
             if (offset + count >= end) {
-                throw Malformed.format("incomplete varint at offset " + offset);
+                throw Malformed.format("Incomplete varint at offset " + offset);
             }
             if (count >= most) {
-                throw Malformed.format("varint too long at offset " + offset);
+                throw Malformed.format("Varint too long at offset " + offset);
             }
             final var current = input[offset + count] & 0xFF;
             value |= (long) (current & 0x7F) << (7 * count);

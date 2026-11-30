@@ -31,7 +31,7 @@ public final class Encoder extends ArrayCompressor {
     public static int bound(final int length) {
         final var bound = 10L + length + length / 60L + 16L;
         if (bound > Blocks.MAX) {
-            throw new IllegalArgumentException("input too large for one Snappy array: " + length);
+            throw new IllegalArgumentException("Input too large for one Snappy array: " + length);
         }
         return (int) bound;
     }

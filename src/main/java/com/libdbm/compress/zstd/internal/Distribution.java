@@ -122,7 +122,7 @@ final class Distribution {
             }
         }
         if (sum == 0) {
-            throw new IllegalStateException("no symbols to encode");
+            throw new IllegalStateException("No symbols to encode");
         }
         var chosen = Math.min(most, Math.max(5, 64 - Long.numberOfLeadingZeros(Math.max(1, sum - 1)) - 2));
         while ((1 << chosen) < kinds && chosen < most) {

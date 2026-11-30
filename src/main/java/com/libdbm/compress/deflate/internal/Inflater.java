@@ -10,6 +10,9 @@ import com.libdbm.compress.internal.Matches;
  * Decodes a raw DEFLATE stream (RFC 1951): stored, fixed and dynamic blocks, with table-driven Huffman decoding. The
  * bit buffer is refilled eight bytes at a time; past the end of the input the missing bits read as zeros and are
  * counted apart, so a symbol that reaches into them is caught once per symbol.
+ *
+ * <p>A partial inflater returns what a truncated stream holds instead of failing: the output of every whole symbol
+ * before the input ran out, and the bytes present of a stored block.
  */
 public final class Inflater {
 
@@ -20,6 +23,7 @@ public final class Inflater {
     private final Huffman alphabet = new Huffman();
     private final Huffman literal = new Huffman();
     private final Huffman distance = new Huffman();
+    private final boolean partial;
     private byte[] input;
     private int next;
     private int end;
@@ -27,6 +31,17 @@ public final class Inflater {
     private int count;
     private int extra;
     private int consumed;
+    private int mark;
+    private boolean truncated;
+
+    /**
+     * An inflater that fails on a truncated stream unless {@code partial}.
+     *
+     * @param partial whether a truncated stream decodes to the bytes it holds
+     */
+    public Inflater(final boolean partial) {
+        this.partial = partial;
+    }
 
     /**
      * Decodes the DEFLATE stream at {@code input[offset, end)} into {@code output} from {@code position}, writing at
@@ -40,7 +55,7 @@ public final class Inflater {
      * @param position the first byte written
      * @param capacity the most bytes that may be written
      * @return the number of bytes written
-     * @throws Malformed for a malformed or truncated stream, or output beyond {@code capacity}
+     * @throws Malformed for a malformed stream, a truncated one unless partial, or output beyond {@code capacity}
      */
     public int inflate(final byte[] input, final int offset, final int end, final byte[] output, final int position,
             final int capacity) {
@@ -50,11 +65,13 @@ public final class Inflater {
         this.hold = 0;
         this.count = 0;
         this.extra = 0;
+        this.truncated = false;
         try {
             final var limit = position + capacity;
             var op = position;
             var last = false;
             while (!last) {
+                mark = op;
                 last = bits(1) == 1;
                 final var type = bits(2);
                 switch (type) {
@@ -64,11 +81,17 @@ public final class Inflater {
                         dynamic();
                         op = codes(literal, distance, output, position, op, limit, capacity);
                     }
-                    default -> throw Malformed.format("invalid block type: " + type);
+                    default -> throw Malformed.format("Invalid block type: " + type);
                 }
             }
             consumed = next - ((count - extra) >> 3) - offset;
             return op - position;
+        } catch (final Malformed error) {
+            if (partial && truncated) {
+                consumed = end - offset;
+                return mark - position;
+            }
+            throw error;
         } finally {
             this.input = null;
         }
@@ -81,6 +104,13 @@ public final class Inflater {
      */
     public int consumed() {
         return consumed;
+    }
+
+    /** The failure for input that ends before the stream does, after {@code op} bytes of whole symbols. */
+    private Malformed ended(final int op) {
+        mark = op;
+        truncated = true;
+        return Malformed.format("Unexpected end of DEFLATE stream");
     }
 
     private void refill() {
@@ -110,7 +140,7 @@ public final class Inflater {
             refill();
         }
         if (count - extra < need) {
-            throw Malformed.format("unexpected end of DEFLATE stream");
+            throw ended(mark);
         }
         final var value = (int) (hold & ((1L << need) - 1));
         hold >>>= need;
@@ -125,11 +155,11 @@ public final class Inflater {
         }
         final var entry = lookup(huffman.table, huffman.root, hold);
         final var used = entry & 0xF;
-        if ((entry & Huffman.EXCEPTION) != 0) {
-            throw Malformed.format("invalid Huffman code");
+        if (needs(entry, huffman.longest) > count - extra) {
+            throw ended(mark);
         }
-        if (used > count - extra) {
-            throw Malformed.format("unexpected end of DEFLATE stream");
+        if ((entry & Huffman.EXCEPTION) != 0) {
+            throw Malformed.format("Invalid Huffman code");
         }
         hold >>>= used;
         count -= used;
@@ -152,16 +182,25 @@ public final class Inflater {
         count = 0;
         extra = 0;
         if (end - next < 4) {
-            throw Malformed.format("unexpected end of DEFLATE stream");
+            throw ended(position);
         }
         final var length = (input[next] & 0xFF) | (input[next + 1] & 0xFF) << 8;
         final var complement = (input[next + 2] & 0xFF) | (input[next + 3] & 0xFF) << 8;
         next += 4;
         if ((length ^ complement) != 0xFFFF) {
-            throw Malformed.format("stored block length mismatch");
+            throw Malformed.format("Stored block length mismatch");
         }
         if (length > end - next) {
-            throw Malformed.format("stored block extends past end of input");
+            if (!partial) {
+                throw Malformed.format("Stored block extends past end of input");
+            }
+            final var available = end - next;
+            if (available > limit - position) {
+                throw Malformed.limit(capacity);
+            }
+            System.arraycopy(input, next, output, position, available);
+            next = end;
+            throw ended(position + available);
         }
         if (length > limit - position) {
             throw Malformed.limit(capacity);
@@ -179,7 +218,7 @@ public final class Inflater {
         if (literals > 286 || distances > 30) {
             // RFC 1951 allows 286 literal and length codes; 31 and 32 distance codes are unused, and zlib rejects
             // them too.
-            throw Malformed.format("too many length or distance symbols");
+            throw Malformed.format("Too many length or distance symbols");
         }
         Arrays.fill(order, 0);
         for (var i = 0; i < codes; i++) {
@@ -198,7 +237,7 @@ public final class Inflater {
             final int repeat;
             if (symbol == 16) {
                 if (filled == 0) {
-                    throw Malformed.format("invalid repeat code at start");
+                    throw Malformed.format("Invalid repeat code at start");
                 }
                 value = lengths[filled - 1];
                 repeat = bits(2) + 3;
@@ -211,7 +250,7 @@ public final class Inflater {
                 repeat = bits(7) + 11;
             }
             if (repeat > total - filled) {
-                throw Malformed.format("run-length code overruns code-length table");
+                throw Malformed.format("Run-length code overruns code-length table");
             }
             Arrays.fill(lengths, filled, filled + repeat, value);
             filled += repeat;
@@ -284,7 +323,7 @@ public final class Inflater {
                 }
                 final var distance = value(link);
                 if (distance > op - start) {
-                    throw Malformed.format("distance exceeds output size: distance=" + distance + ", outputLength="
+                    throw Malformed.format("Distance exceeds output size: distance=" + distance + ", outputLength="
                             + (op - start));
                 }
                 op = Matches.copy(output, op, distance, length, limit);
@@ -295,11 +334,11 @@ public final class Inflater {
             }
             final var entry = lookup(table, root, hold);
             final var used = entry & 0xF;
+            if (needs(entry, literals.longest) > count - extra) {
+                throw ended(op);
+            }
             if ((entry & (Huffman.EXCEPTION | Huffman.END)) == Huffman.EXCEPTION) {
                 throw invalid(entry);
-            }
-            if ((entry < 0 || (entry & Huffman.END) != 0) && used > count - extra) {
-                throw Malformed.format("unexpected end of DEFLATE stream");
             }
             if (entry < 0) {
                 if (op == limit) {
@@ -317,22 +356,35 @@ public final class Inflater {
             }
             final var length = value(entry);
             final var link = lookup(near, reach, hold);
+            if (needs(link, distances.longest) > count - extra) {
+                throw ended(op);
+            }
             if ((link & Huffman.EXCEPTION) != 0) {
                 throw far(link);
             }
             final var distance = value(link);
-            if (count < extra) {
-                throw Malformed.format("unexpected end of DEFLATE stream");
-            }
             if (length > limit - op) {
                 throw Malformed.limit(capacity);
             }
             if (distance > op - start) {
-                throw Malformed.format("distance exceeds output size: distance=" + distance + ", outputLength="
+                throw Malformed.format("Distance exceeds output size: distance=" + distance + ", outputLength="
                         + (op - start));
             }
             op = Matches.copy(output, op, distance, length, limit);
         }
+    }
+
+    /**
+     * The input bits {@code entry} takes: its code and extra bits, or {@code longest}, the table's longest code, for
+     * an unassigned code, whose own length is not known. Fewer real bits than this means the input ended inside the
+     * code, whatever it decodes to.
+     */
+    private static int needs(final int entry, final int longest) {
+        final var used = entry & 0xF;
+        if (used == 0) {
+            return longest;
+        }
+        return (entry & Huffman.EXCEPTION) != 0 || entry < 0 ? used : used + ((entry >>> 4) & 0xF);
     }
 
     /** Takes the code and extra bits of a length or distance {@code entry} and returns its value. */
@@ -346,12 +398,12 @@ public final class Inflater {
     }
 
     static Malformed invalid(final int entry) {
-        return (entry & 0xF) == 0 ? Malformed.format("invalid Huffman code")
-                : Malformed.format("invalid literal/length symbol: " + (entry >>> 16));
+        return (entry & 0xF) == 0 ? Malformed.format("Invalid Huffman code")
+                : Malformed.format("Invalid literal/length symbol: " + (entry >>> 16));
     }
 
     static Malformed far(final int link) {
-        return (link & 0xF) == 0 ? Malformed.format("invalid Huffman code")
-                : Malformed.format("invalid distance code: " + (link >>> 16));
+        return (link & 0xF) == 0 ? Malformed.format("Invalid Huffman code")
+                : Malformed.format("Invalid distance code: " + (link >>> 16));
     }
 }

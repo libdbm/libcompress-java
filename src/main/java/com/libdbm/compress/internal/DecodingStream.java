@@ -76,7 +76,7 @@ public abstract class DecodingStream extends InputStream {
     public final int read(final byte[] bytes, final int offset, final int count) throws IOException {
         Objects.checkFromIndexSize(offset, count, bytes.length);
         if (closed) {
-            throw new IOException("stream closed");
+            throw new IOException("Stream closed");
         }
         if (count == 0) {
             return 0;
@@ -133,7 +133,7 @@ public abstract class DecodingStream extends InputStream {
             }
             // Only the input the decoder could not consume counts: it is waiting for the rest of a block.
             if (length - cursor > buffer) {
-                throw new Malformed(Kind.LIMIT, "buffered compressed input exceeds the limit of " + buffer
+                throw new Malformed(Kind.LIMIT, "Buffered compressed input exceeds the limit of " + buffer
                         + " bytes");
             }
         } catch (final Malformed error) {
@@ -156,7 +156,7 @@ public abstract class DecodingStream extends InputStream {
             } else {
                 // The pending block does not fit in the largest array, whatever the buffer limit allows.
                 failure = new CompressionException(new ErrorDetails(Kind.LIMIT,
-                        "buffered compressed input exceeds the limit of " + Blocks.MAX + " bytes"));
+                        "Buffered compressed input exceeds the limit of " + Blocks.MAX + " bytes"));
                 return;
             }
         }
@@ -165,7 +165,7 @@ public abstract class DecodingStream extends InputStream {
         final var count = source.read(input, length, Math.max(1, room));
         if (count == 0) {
             if (++stalls == STALLS) {
-                failure = new IOException("source returned no bytes " + STALLS + " times in a row");
+                failure = new IOException("Source returned no bytes " + STALLS + " times in a row");
             }
             return;
         }

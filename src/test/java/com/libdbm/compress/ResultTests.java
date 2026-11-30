@@ -83,8 +83,8 @@ class ResultTests {
     @Test
     void testFailCarriesErrorDetails() {
         assertEquals("ok 3", describe(Result.ok(3)));
-        assertEquals("err limit: decompressed size exceeds the limit of 10 bytes",
-                describe(Result.fail(Kind.LIMIT, "decompressed size exceeds the limit of 10 bytes")));
+        assertEquals("err limit: Decompressed size exceeds the limit of 10 bytes",
+                describe(Result.fail(Kind.LIMIT, "Decompressed size exceeds the limit of 10 bytes")));
     }
 
     @Test
@@ -124,7 +124,7 @@ class ResultTests {
 
     @Test
     void testACompressionExceptionKeepsItsDetailsWhenSerialized() throws IOException, ClassNotFoundException {
-        final var details = new ErrorDetails(Kind.LIMIT, "decompressed size exceeds the limit of 10 bytes",
+        final var details = new ErrorDetails(Kind.LIMIT, "Decompressed size exceeds the limit of 10 bytes",
                 new Object());
         final var bytes = new ByteArrayOutputStream();
         try (var output = new ObjectOutputStream(bytes)) {
@@ -134,7 +134,7 @@ class ResultTests {
             final var copy = (CompressionException) input.readObject();
             assertEquals(details, copy.details());
             assertEquals(Kind.LIMIT, copy.details().kind());
-            assertEquals("limit: decompressed size exceeds the limit of 10 bytes", copy.getMessage());
+            assertEquals("limit: Decompressed size exceeds the limit of 10 bytes", copy.getMessage());
         }
     }
 }

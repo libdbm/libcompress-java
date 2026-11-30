@@ -4,11 +4,11 @@ import static com.libdbm.compress.internal.Views.INT;
 import static com.libdbm.compress.internal.Views.LONG;
 
 import com.libdbm.compress.Kind;
+import com.libdbm.compress.hash.XXH32;
 import com.libdbm.compress.internal.ArrayCompressor;
 import com.libdbm.compress.internal.BlockDecompressor;
 import com.libdbm.compress.internal.Blocks;
 import com.libdbm.compress.internal.Malformed;
-import com.libdbm.compress.internal.XXH32;
 
 /**
  * The LZ4 frame format, as the {@code lz4} tool reads and writes it: magic, header, blocks, end mark and optional
@@ -64,24 +64,24 @@ public final class Frame {
             return new Header(8, Integer.toUnsignedLong((int) INT.get(data, offset + 4)), false, false, false, 0, -1);
         }
         if (magic == LEGACY) {
-            throw new Malformed(Kind.UNSUPPORTED, "legacy LZ4 frame format is not supported");
+            throw new Malformed(Kind.UNSUPPORTED, "Legacy LZ4 frame format is not supported");
         }
         if (magic != MAGIC) {
-            throw Malformed.format("invalid LZ4 frame magic: 0x" + Integer.toHexString(magic));
+            throw Malformed.format("Invalid LZ4 frame magic: 0x" + Integer.toHexString(magic));
         }
         if (available < 6) {
             return null;
         }
         final var flag = data[offset + 4] & 0xFF;
         if (flag >> 6 != 0x01) {
-            throw Malformed.format("unsupported LZ4 frame version " + (flag >> 6));
+            throw Malformed.format("Unsupported LZ4 frame version " + (flag >> 6));
         }
         if ((flag & 0x02) != 0) {
-            throw Malformed.format("reserved bit set in LZ4 FLG byte");
+            throw Malformed.format("Reserved bit set in LZ4 FLG byte");
         }
         final var descriptor = data[offset + 5] & 0xFF;
         if ((descriptor & 0x8F) != 0) {
-            throw Malformed.format("reserved bits set in LZ4 BD byte");
+            throw Malformed.format("Reserved bits set in LZ4 BD byte");
         }
         final var sized = (flag & 0x08) != 0;
         final var dictionary = (flag & 0x01) != 0;
@@ -91,7 +91,7 @@ public final class Frame {
         }
         final var at = offset + length - 1;
         if ((data[at] & 0xFF) != check(data, offset + 4, length - 5)) {
-            throw Malformed.format("invalid LZ4 header checksum");
+            throw Malformed.format("Invalid LZ4 header checksum");
         }
         var position = offset + 6;
         var size = -1L;
@@ -108,7 +108,7 @@ public final class Frame {
         }
         if (dictionary) {
             if ((int) INT.get(data, position) != 0) {
-                throw new Malformed(Kind.UNSUPPORTED, "external dictionaries are not supported");
+                throw new Malformed(Kind.UNSUPPORTED, "External dictionaries are not supported");
             }
         }
         return new Header(length, -1, (flag & 0x10) != 0, (flag & 0x04) != 0, (flag & 0x20) != 0,
@@ -133,7 +133,7 @@ public final class Frame {
             case 5 -> 256 * 1024;
             case 6 -> 1024 * 1024;
             case 7 -> 4 * 1024 * 1024;
-            default -> throw Malformed.format("unsupported block size code: " + code);
+            default -> throw Malformed.format("Unsupported block size code: " + code);
         };
     }
 
@@ -164,7 +164,7 @@ public final class Frame {
         final var blocks = Math.max(1, (length + (long) block - 1) / block);
         final var bound = 7L + 8 + length + length / 255 + blocks * (4 + 16);
         if (bound > Blocks.MAX) {
-            throw new IllegalArgumentException("input too large for one LZ4 frame array: " + length);
+            throw new IllegalArgumentException("Input too large for one LZ4 frame array: " + length);
         }
         return (int) bound;
     }
@@ -271,7 +271,7 @@ public final class Frame {
         protected int decode(final byte[] input, final int offset, final int length, final byte[] output,
                 final int position, final int capacity) {
             if (length == 0) {
-                throw Malformed.format("empty LZ4 input");
+                throw Malformed.format("Empty LZ4 input");
             }
             final var end = offset + length;
             final var limit = position + capacity;
@@ -280,12 +280,12 @@ public final class Frame {
             while (ip < end) {
                 final var header = header(input, ip, end);
                 if (header == null) {
-                    throw Malformed.format("unexpected end of input");
+                    throw Malformed.format("Unexpected end of input");
                 }
                 ip += header.length();
                 if (header.skip() >= 0) {
                     if (header.skip() > end - ip) {
-                        throw Malformed.format("unexpected end of input");
+                        throw Malformed.format("Unexpected end of input");
                     }
                     ip += (int) header.skip();
                     continue;
@@ -302,14 +302,14 @@ public final class Frame {
                     }
                     final var size = field & 0x7FFFFFFF;
                     if (size > header.block()) {
-                        throw Malformed.format("block size " + size + " exceeds maximum " + header.block());
+                        throw Malformed.format("Block size " + size + " exceeds maximum " + header.block());
                     }
                     if (size > end - ip) {
-                        throw Malformed.format("unexpected end of input");
+                        throw Malformed.format("Unexpected end of input");
                     }
                     if (header.blocks()) {
                         if (u32(input, ip + size, end) != XXH32.hash(input, ip, size, 0)) {
-                            throw Malformed.format("block checksum mismatch");
+                            throw Malformed.format("Block checksum mismatch");
                         }
                     }
                     if ((field & 0x80000000) != 0) {
@@ -326,12 +326,12 @@ public final class Frame {
                 }
                 if (header.content()) {
                     if (u32(input, ip, end) != XXH32.hash(output, start, op - start, 0)) {
-                        throw Malformed.format("content checksum mismatch");
+                        throw Malformed.format("Content checksum mismatch");
                     }
                     ip += 4;
                 }
                 if (header.size() >= 0 && op - start != header.size()) {
-                    throw Malformed.format("decompressed size " + (op - start) + " != expected " + header.size());
+                    throw Malformed.format("Decompressed size " + (op - start) + " != expected " + header.size());
                 }
             }
             return op - position;
@@ -347,7 +347,7 @@ public final class Frame {
                     throw error;
                 }
                 if (block <= room) {
-                    throw Malformed.format("block decodes past the maximum block size " + block);
+                    throw Malformed.format("Block decodes past the maximum block size " + block);
                 }
                 throw Malformed.limit(capacity);
             }
@@ -355,7 +355,7 @@ public final class Frame {
 
         private static int u32(final byte[] input, final int ip, final int end) {
             if (end - ip < 4) {
-                throw Malformed.format("unexpected end of input");
+                throw Malformed.format("Unexpected end of input");
             }
             return (int) INT.get(input, ip);
         }

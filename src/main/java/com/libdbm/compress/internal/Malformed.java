@@ -49,7 +49,7 @@ public final class Malformed extends RuntimeException {
      * @return the exception to throw
      */
     public static Malformed limit(final long limit) {
-        return new Malformed(Kind.LIMIT, "decompressed size exceeds the limit of " + limit + " bytes", false);
+        return new Malformed(Kind.LIMIT, "Decompressed size exceeds the limit of " + limit + " bytes", false);
     }
 
     /**
@@ -59,7 +59,7 @@ public final class Malformed extends RuntimeException {
      * @return the exception to throw
      */
     public static Malformed exceeded(final long limit) {
-        return new Malformed(Kind.LIMIT, "decompressed size exceeds the limit of " + limit + " bytes", true);
+        return new Malformed(Kind.LIMIT, "Decompressed size exceeds the limit of " + limit + " bytes", true);
     }
 
     /**
@@ -69,7 +69,7 @@ public final class Malformed extends RuntimeException {
      * @return the exception
      */
     public static Malformed largest() {
-        return new Malformed(Kind.LIMIT, "decompressed size exceeds the largest array of " + Blocks.MAX + " bytes",
+        return new Malformed(Kind.LIMIT, "Decompressed size exceeds the largest array of " + Blocks.MAX + " bytes",
                 true);
     }
 
@@ -82,7 +82,7 @@ public final class Malformed extends RuntimeException {
      * @return the exception
      */
     public static Malformed window(final long window, final long widest) {
-        return new Malformed(Kind.LIMIT, "frame window of " + window + " bytes exceeds the largest accepted window of "
+        return new Malformed(Kind.LIMIT, "Frame window of " + window + " bytes exceeds the largest accepted window of "
                 + widest + " bytes", true);
     }
 

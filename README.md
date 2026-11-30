@@ -7,7 +7,7 @@ has no runtime dependencies and uses no `Unsafe`, JNI or native code.
 <dependency>
   <groupId>com.libdbm</groupId>
   <artifactId>libcompress</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 
@@ -57,7 +57,7 @@ final Result<Integer, ErrorDetails> decoded = decompressor.decompress(output, 0,
 | `SNAPPY` | `new SnappyCodec()` (raw format) |
 | `GZIP` | `new GZIPCodec()` |
 | `LZ4_RAW` | `new LZ4Codec(LZ4Options.defaults().withFormat(LZ4Format.RAW))` |
-| `LZ4` (deprecated) | `new LZ4Codec(LZ4Options.defaults().withFormat(LZ4Format.HADOOP))` |
+| `LZ4` (deprecated) | `new LZ4Codec(LZ4Options.defaults().withFormat(LZ4Format.HADOOP))` (a page that is not Hadoop-framed decodes as one raw block, as older parquet-cpp wrote it) |
 | `ZSTD` | `new ZSTDCodec()` |
 | `BROTLI` | `new BrotliCodec()` |
 | `LZO` | not supported |
@@ -69,7 +69,7 @@ that much and fails if the data decodes to any other length.
 
 Decoding never trusts sizes declared in the input. The output is capped by the codec's `limit`, 256MB by default
 (`Limits.DEFAULT`). Set it per codec with `withLimit`, or for a type with `Codecs.create(type, limit)`. Use
-`Limits.UNLIMITED` only for trusted input.
+`Limits.UNLIMITED` only for trusted input. A limit of 0 decodes only empty output.
 
 Decoding returns a `Result`. An `Err` carries an `ErrorDetails` whose `kind` is one of:
 
@@ -77,8 +77,12 @@ Decoding returns a `Result`. An `Err` carries an `ErrorDetails` whose `kind` is 
 - `LIMIT`: the output would exceed the limit, or the capacity of the caller's buffer.
 - `UNSUPPORTED`: a valid feature this library does not implement, such as a Zstd dictionary.
 
-Decoders never throw for bad input, and a partial output is never returned as `Ok`. Exceptions are kept for
-programming errors, such as offsets outside an array.
+Decoders never throw for bad input, and a partial output is never returned as `Ok`, except by a `DeflateCodec` set
+`withPartial(true)`: it returns what a truncated stream holds, as `java.util.zip.Inflater` does. Raw DEFLATE ignores
+bytes after the final block, as zlib does. Exceptions are kept for programming errors, such as offsets outside an
+array.
+
+The `com.libdbm.compress.hash` package exports the `XXH32` and `XXH64` hashes the LZ4 and Zstd frames use.
 
 ## Streams
 

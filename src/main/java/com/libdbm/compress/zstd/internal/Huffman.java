@@ -135,7 +135,7 @@ final class Huffman {
         final var start3 = start2 + ((data[start + 2] & 0xFF) | (data[start + 3] & 0xFF) << 8);
         final var start4 = start3 + ((data[start + 4] & 0xFF) | (data[start + 5] & 0xFF) << 8);
         if (start1 >= start2 || start2 >= start3 || start3 >= start4 || start4 > end) {
-            throw Malformed.format("invalid 4-stream jump table");
+            throw Malformed.format("Invalid 4-stream jump table");
         }
         final var segment = (stop - at + 3) / 4;
         final var out2 = at + segment;

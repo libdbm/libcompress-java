@@ -140,7 +140,7 @@ final class State {
             } else if (symbol <= run) {
                 final var zeros = (1 << symbol) + reader.bits(symbol);
                 if (zeros > size - i) {
-                    throw Malformed.format("context map run is too long");
+                    throw Malformed.format("Context map run is too long");
                 }
                 i += zeros;
             } else {
@@ -244,7 +244,7 @@ final class State {
             final var insert = Tables.INSERT_BASE[insertCode] + reader.bits(Tables.INSERT_BITS[insertCode]);
             final var copy = Tables.COPY_BASE[copyCode] + reader.bits(Tables.COPY_BITS[copyCode]);
             if (insert > remaining) {
-                throw Malformed.format("insert length exceeds MLEN");
+                throw Malformed.format("Insert length exceeds MLEN");
             }
             if (insert > 0) {
                 var p1 = origin + position > 0 ? output[position - 1] & 0xFF : 0;
@@ -275,7 +275,7 @@ final class State {
                 if (code < 16) {
                     distance = ring[(index - 1 - SLOTS[code]) & 3] + DELTAS[code];
                     if (distance <= 0) {
-                        throw Malformed.format("invalid short distance code");
+                        throw Malformed.format("Invalid short distance code");
                     }
                 } else if (code < 16 + direct) {
                     distance = code - 15;
@@ -299,7 +299,7 @@ final class State {
                 index++;
             }
             if (copy > remaining) {
-                throw Malformed.format("copy length exceeds MLEN");
+                throw Malformed.format("Copy length exceeds MLEN");
             }
             copy(output, position - distance, position, copy);
             position += copy;

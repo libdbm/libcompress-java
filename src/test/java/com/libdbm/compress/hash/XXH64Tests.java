@@ -1,6 +1,7 @@
-package com.libdbm.compress.internal;
+package com.libdbm.compress.hash;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.airlift.compress.v3.xxhash.XxHash64JavaHasher;
 import java.nio.charset.StandardCharsets;
@@ -69,5 +70,14 @@ class XXH64Tests {
             }
             assertEquals(XXH64.hash(data, 0, data.length, 7), hasher.digest(), "trial " + trial);
         }
+    }
+
+    @Test
+    void testARangeOutsideTheArrayIsAnError() {
+        final var data = new byte[8];
+        assertThrows(IndexOutOfBoundsException.class, () -> XXH64.hash(data, 4, -3, 0L));
+        assertThrows(IndexOutOfBoundsException.class, () -> XXH64.hash(data, 6, 5, 0L));
+        assertThrows(IndexOutOfBoundsException.class, () -> new XXH64(0L).update(data, 4, -3));
+        assertThrows(IndexOutOfBoundsException.class, () -> new XXH64(0L).update(data, -1, 2));
     }
 }

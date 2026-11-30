@@ -126,7 +126,7 @@ class SnappyStreamTests {
         final var compressed = Streaming.compress(codec, List.of(new byte[500_000]));
         final var error = assertThrows(CompressionException.class,
                 () -> Streaming.decompress(codec, compressed, 1 << 16));
-        assertEquals("limit: decompressed size exceeds the limit of 400000 bytes", error.getMessage());
+        assertEquals("limit: Decompressed size exceeds the limit of 400000 bytes", error.getMessage());
     }
 
     /** Serves {@code prefix}, then zeros without end, counting the bytes read. */

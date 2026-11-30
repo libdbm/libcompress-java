@@ -109,11 +109,11 @@ class TablesTests {
     @Test
     void testInvalidWordsFail() {
         final var output = new byte[64];
-        assertEquals("invalid dictionary word length",
+        assertEquals("Invalid dictionary word length",
                 assertThrows(Malformed.class, () -> Dictionary.word(output, 0, 3, 0, 64)).getMessage());
-        assertEquals("invalid dictionary transform",
+        assertEquals("Invalid dictionary transform",
                 assertThrows(Malformed.class, () -> Dictionary.word(output, 0, 4, 121 << 10, 64)).getMessage());
-        assertEquals("dictionary word exceeds the meta-block length",
+        assertEquals("Dictionary word exceeds the meta-block length",
                 assertThrows(Malformed.class, () -> Dictionary.word(output, 0, 4, 0, 3)).getMessage());
     }
 

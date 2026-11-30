@@ -48,7 +48,7 @@ public final class Decoder extends BlockDecompressor {
             }
             Header.pad(reader);
             if (!reader.done()) {
-                throw Malformed.format("trailing bytes after the stream");
+                throw Malformed.format("Trailing bytes after the stream");
             }
             return at - position;
         } catch (final BitReader.Underflow underflow) {

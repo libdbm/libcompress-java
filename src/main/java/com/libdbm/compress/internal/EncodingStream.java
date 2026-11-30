@@ -39,7 +39,7 @@ public abstract class EncodingStream extends OutputStream {
     public final void write(final byte[] bytes, final int offset, final int length) throws IOException {
         Objects.checkFromIndexSize(offset, length, bytes.length);
         if (closed) {
-            throw new IOException("stream closed");
+            throw new IOException("Stream closed");
         }
         if (failure != null) {
             throw failure;

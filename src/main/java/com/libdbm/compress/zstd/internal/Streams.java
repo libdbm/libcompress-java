@@ -5,11 +5,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Arrays;
 import com.libdbm.compress.Kind;
+import com.libdbm.compress.hash.XXH64;
 import com.libdbm.compress.internal.Blocks;
 import com.libdbm.compress.internal.DecodingStream;
 import com.libdbm.compress.internal.EncodingStream;
 import com.libdbm.compress.internal.Malformed;
-import com.libdbm.compress.internal.XXH64;
 
 /**
  * Zstd streams. The writer emits one window-descriptor frame whose blocks are buffered to the full block size and
@@ -201,7 +201,7 @@ public final class Streams {
                 }
             }
             if (end && !ready() && (header != null || skipping > 0 || cursor < length)) {
-                throw Malformed.format("incomplete Zstd frame at end of stream");
+                throw Malformed.format("Incomplete Zstd frame at end of stream");
             }
         }
 
@@ -246,10 +246,10 @@ public final class Streams {
             final var size = field >>> 3;
             final var block = header.block();
             if (size > block) {
-                throw Malformed.format("block size " + size + " exceeds maximum " + block + " bytes");
+                throw Malformed.format("Block size " + size + " exceeds maximum " + block + " bytes");
             }
             if (type == 3) {
-                throw Malformed.format("reserved block type encountered");
+                throw Malformed.format("Reserved block type encountered");
             }
             final var body = type == 1 ? 1 : size;
             if (length - cursor - 3 < body) {
@@ -322,13 +322,13 @@ public final class Streams {
                         | (input[cursor + 2] & 0xFF) << 16 | (input[cursor + 3] & 0xFF) << 24;
                 final var actual = (int) digest.digest();
                 if (expected != actual) {
-                    throw Malformed.format("content checksum mismatch: expected=0x" + Integer.toHexString(expected)
+                    throw Malformed.format("Content checksum mismatch: expected=0x" + Integer.toHexString(expected)
                             + ", actual=0x" + Integer.toHexString(actual));
                 }
                 cursor += 4;
             }
             if (header.size() >= 0 && count != header.size()) {
-                throw Malformed.format("content size mismatch: expected " + header.size() + ", got " + count);
+                throw Malformed.format("Content size mismatch: expected " + header.size() + ", got " + count);
             }
             release();
             header = null;

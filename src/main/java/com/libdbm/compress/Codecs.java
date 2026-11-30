@@ -35,7 +35,8 @@ public final class Codecs {
      * tenant or request limit.
      *
      * @param type the codec type
-     * @param limit the decode limit in bytes, positive; {@link Limits#UNLIMITED} for trusted input only
+     * @param limit the decode limit in bytes, not negative (0 decodes only empty output); {@link Limits#UNLIMITED}
+     *     for trusted input only
      * @return the codec
      */
     public static Codec create(final CodecType type, final long limit) {

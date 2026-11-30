@@ -1,7 +1,9 @@
-package com.libdbm.compress.internal;
+package com.libdbm.compress.hash;
 
 import static com.libdbm.compress.internal.Views.INT;
 import static com.libdbm.compress.internal.Views.LONG;
+
+import java.util.Objects;
 
 /**
  * The XXH64 hash, one-shot ({@link #hash(byte[], int, int, long)}) or incremental ({@link #update(byte[], int, int)}
@@ -47,6 +49,7 @@ public final class XXH64 {
      * @return the hash
      */
     public static long hash(final byte[] data, final int offset, final int length, final long seed) {
+        Objects.checkFromIndexSize(offset, length, data.length);
         final var end = offset + length;
         var index = offset;
         long h64;
@@ -78,6 +81,7 @@ public final class XXH64 {
      * @param length the number of bytes
      */
     public void update(final byte[] data, final int offset, final int length) {
+        Objects.checkFromIndexSize(offset, length, data.length);
         var index = offset;
         final var end = offset + length;
         total += length;

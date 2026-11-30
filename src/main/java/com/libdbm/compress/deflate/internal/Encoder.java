@@ -36,7 +36,7 @@ public final class Encoder extends ArrayCompressor {
         final var blocks = Math.max(1, (length + (long) BLOCK - 1) / BLOCK);
         final var bound = length + 10 * blocks + 16;
         if (bound > Blocks.MAX) {
-            throw new IllegalArgumentException("input too large for one DEFLATE array: " + length);
+            throw new IllegalArgumentException("Input too large for one DEFLATE array: " + length);
         }
         return (int) bound;
     }

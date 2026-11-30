@@ -29,7 +29,7 @@ public record LZ4Options(LZ4Format format, int level, int block, boolean checksu
      * @param level the compression level, 1-9
      * @param block the frame block size, 1 to {@link #MAX_BLOCK}
      * @param checksum whether frames carry a content checksum
-     * @param limit the decode limit, positive
+     * @param limit the decode limit, not negative (0 decodes only empty output)
      * @param buffer the stream buffer limit, positive
      * @param verified whether stream output is held until each frame validates
      */
@@ -37,7 +37,7 @@ public record LZ4Options(LZ4Format format, int level, int block, boolean checksu
         Objects.requireNonNull(format, "format");
         Checks.range(level, 1, 9, "level");
         Checks.range(block, 1, MAX_BLOCK, "block");
-        Checks.positive(limit, "limit");
+        Checks.natural(limit, "limit");
         Checks.positive(buffer, "buffer");
     }
 

@@ -25,22 +25,22 @@ public record GZIPOptions(int level, String filename, String comment, long mtime
      * @param filename the file name, without a NUL, or null
      * @param comment the comment, without a NUL, or null
      * @param mtime the modification time, 0 to 2^32 - 1
-     * @param limit the decode limit, positive
+     * @param limit the decode limit, not negative (0 decodes only empty output)
      * @param buffer the stream buffer limit, positive
      * @param verified whether stream output is held until each member validates
      */
     public GZIPOptions {
         Checks.range(level, 1, 9, "level");
         if (mtime < 0 || mtime > 0xFFFFFFFFL) {
-            throw new IllegalArgumentException("mtime must be between 0 and 4294967295: " + mtime);
+            throw new IllegalArgumentException("Mtime must be between 0 and 4294967295: " + mtime);
         }
         if (filename != null && filename.indexOf('\0') >= 0) {
-            throw new IllegalArgumentException("filename must not contain a NUL");
+            throw new IllegalArgumentException("Filename must not contain a NUL");
         }
         if (comment != null && comment.indexOf('\0') >= 0) {
-            throw new IllegalArgumentException("comment must not contain a NUL");
+            throw new IllegalArgumentException("Comment must not contain a NUL");
         }
-        Checks.positive(limit, "limit");
+        Checks.natural(limit, "limit");
         Checks.positive(buffer, "buffer");
     }
 

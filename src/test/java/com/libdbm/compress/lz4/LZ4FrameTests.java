@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import com.libdbm.compress.ErrorDetails;
 import com.libdbm.compress.Kind;
 import com.libdbm.compress.Limits;
-import com.libdbm.compress.internal.XXH32;
+import com.libdbm.compress.hash.XXH32;
 import com.libdbm.compress.lz4.internal.Frame;
 import com.libdbm.compress.support.Corpus;
 import com.libdbm.compress.support.Fuzz;
@@ -124,14 +124,14 @@ class LZ4FrameTests {
         final var data = new byte[64 * 1024 + 1];
         Arrays.fill(data, (byte) 'x');
         final var frame = new Builder(INDEPENDENT, K64, -1).block(RAW.compress(data)).end();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "block decodes past the maximum block size 65536"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Block decodes past the maximum block size 65536"),
                 FRAME.decompress(frame).error());
     }
 
     @Test
     void testABlockFieldLargerThanTheMaximumIsRejected() {
         final var frame = new Builder(INDEPENDENT, K64, -1).u32(65537).end();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "block size 65537 exceeds maximum 65536"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Block size 65537 exceeds maximum 65536"),
                 FRAME.decompress(frame).error());
     }
 
@@ -142,7 +142,7 @@ class LZ4FrameTests {
 
     @Test
     void testEmptyInputIsRejected() {
-        assertEquals(new ErrorDetails(Kind.FORMAT, "empty LZ4 input"), FRAME.decompress(new byte[0]).error());
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Empty LZ4 input"), FRAME.decompress(new byte[0]).error());
     }
 
     @Test
@@ -156,7 +156,7 @@ class LZ4FrameTests {
     @Test
     void testADeclaredSizeBeyondTheLimitIsRejectedBeforeDecoding() {
         final var frame = new Builder(INDEPENDENT | 0x08, K64, 1L << 40).end();
-        assertEquals(new ErrorDetails(Kind.LIMIT, "decompressed size exceeds the limit of " + Limits.DEFAULT
+        assertEquals(new ErrorDetails(Kind.LIMIT, "Decompressed size exceeds the limit of " + Limits.DEFAULT
                 + " bytes"), FRAME.decompress(frame).error());
         // A truncated frame claiming Limits.DEFAULT fails as FORMAT immediately without allocating 256MB.
         final var spoofed = new Builder(INDEPENDENT | 0x08, K64, Limits.DEFAULT).end();
@@ -185,7 +185,7 @@ class LZ4FrameTests {
     void testADeclaredSizeMustMatch() {
         final var data = "declared".getBytes();
         final var frame = new Builder(INDEPENDENT | 0x08, K64, data.length + 1).stored(data).end();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "decompressed size 8 != expected 9"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Decompressed size 8 != expected 9"),
                 FRAME.decompress(frame).error());
         assertArrayEquals(data, FRAME.decompress(new Builder(INDEPENDENT | 0x08, K64, data.length).stored(data)
                 .end()).value());
@@ -200,32 +200,32 @@ class LZ4FrameTests {
                 .u32(digest).bytes()).value());
         final var bad = ByteBuffer.allocate(good.length + 4).put(good).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(digest + 1).array();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "content checksum mismatch"), FRAME.decompress(bad).error());
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Content checksum mismatch"), FRAME.decompress(bad).error());
         final var block = new Builder(INDEPENDENT | 0x10, K64, -1).stored(data)
                 .u32(XXH32.hash(data, 0, data.length, 0) ^ 1).end();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "block checksum mismatch"), FRAME.decompress(block).error());
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Block checksum mismatch"), FRAME.decompress(block).error());
     }
 
     @Test
     void testHeaderErrors() {
         assertEquals(Kind.FORMAT, FRAME.decompress(new byte[] {1, 2, 3, 4, 5, 6, 7, 8}).error().kind());
         assertEquals(Kind.FORMAT, FRAME.decompress(new Builder(0x80, K64, -1).end()).error().kind());
-        assertEquals(new ErrorDetails(Kind.FORMAT, "reserved bit set in LZ4 FLG byte"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Reserved bit set in LZ4 FLG byte"),
                 FRAME.decompress(new Builder(INDEPENDENT | 0x02, K64, -1).end()).error());
-        assertEquals(new ErrorDetails(Kind.FORMAT, "reserved bits set in LZ4 BD byte"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Reserved bits set in LZ4 BD byte"),
                 FRAME.decompress(new Builder(INDEPENDENT, K64 | 0x01, -1).end()).error());
-        assertEquals(new ErrorDetails(Kind.FORMAT, "unsupported block size code: 3"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Unsupported block size code: 3"),
                 FRAME.decompress(new Builder(INDEPENDENT, 3 << 4, -1).end()).error());
         final var frame = new Builder(INDEPENDENT, K64, -1).end();
         frame[6] ^= 1;
-        assertEquals(new ErrorDetails(Kind.FORMAT, "invalid LZ4 header checksum"), FRAME.decompress(frame).error());
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Invalid LZ4 header checksum"), FRAME.decompress(frame).error());
     }
 
     @Test
     void testAFlippedDictionaryFlagFailsTheHeaderChecksum() {
         final var frame = FRAME.compress(Corpus.read("canterbury/fields.c"));
         frame[4] ^= 0x01;
-        assertEquals(new ErrorDetails(Kind.FORMAT, "invalid LZ4 header checksum"), FRAME.decompress(frame).error());
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Invalid LZ4 header checksum"), FRAME.decompress(frame).error());
     }
 
     @Test
@@ -234,7 +234,7 @@ class LZ4FrameTests {
                 .put((byte) K64).putInt(7).array();
         final var frame = ByteBuffer.allocate(15).order(ByteOrder.LITTLE_ENDIAN).putInt(0x184D2204).put(descriptor)
                 .put((byte) (XXH32.hash(descriptor, 0, descriptor.length, 0) >>> 8)).putInt(0).array();
-        assertEquals(new ErrorDetails(Kind.UNSUPPORTED, "external dictionaries are not supported"),
+        assertEquals(new ErrorDetails(Kind.UNSUPPORTED, "External dictionaries are not supported"),
                 FRAME.decompress(frame).error());
     }
 
@@ -257,10 +257,10 @@ class LZ4FrameTests {
         final var joined = ByteBuffer.allocate(frame.length * 2 + skippable.length).put(frame).put(skippable)
                 .put(frame).array();
         assertArrayEquals("skip meskip me".getBytes(), FRAME.decompress(joined).value());
-        assertEquals(new ErrorDetails(Kind.FORMAT, "unexpected end of input"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Unexpected end of input"),
                 FRAME.decompress(Arrays.copyOf(skippable, 10)).error());
         final var legacy = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(0x184C2102).putInt(0).array();
-        assertEquals(new ErrorDetails(Kind.UNSUPPORTED, "legacy LZ4 frame format is not supported"),
+        assertEquals(new ErrorDetails(Kind.UNSUPPORTED, "Legacy LZ4 frame format is not supported"),
                 FRAME.decompress(legacy).error());
     }
 

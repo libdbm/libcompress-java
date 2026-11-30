@@ -1,9 +1,9 @@
 package com.libdbm.compress.zstd.internal;
 
 import java.util.Arrays;
+import com.libdbm.compress.hash.XXH64;
 import com.libdbm.compress.internal.ArrayCompressor;
 import com.libdbm.compress.internal.Blocks;
-import com.libdbm.compress.internal.XXH64;
 
 /**
  * The Zstd frame encoder: a frame of blocks of at most {@code block} bytes, each written RLE when it is one repeated
@@ -138,7 +138,7 @@ public final class FrameWriter extends ArrayCompressor {
     public static int bound(final int length, final int block) {
         final var bound = 32L + length + (length / block + 1) * 4L;
         if (bound > Blocks.MAX) {
-            throw new IllegalArgumentException("input too large for one Zstd frame array: " + length);
+            throw new IllegalArgumentException("Input too large for one Zstd frame array: " + length);
         }
         return (int) bound;
     }

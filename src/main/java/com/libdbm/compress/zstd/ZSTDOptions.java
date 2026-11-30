@@ -35,7 +35,7 @@ public record ZSTDOptions(int level, int block, boolean checksum, boolean valida
      * @param checksum whether frames carry a content checksum
      * @param validate whether compressed blocks are checked by decoding them, throwing when one does not round-trip
      * @param strict whether a raw-block fallback throws
-     * @param limit the decode limit, positive
+     * @param limit the decode limit, not negative (0 decodes only empty output)
      * @param buffer the stream buffer limit, positive
      * @param verified whether stream output is held until each frame validates
      * @param window the largest frame window size accepted when decoding, positive
@@ -43,7 +43,7 @@ public record ZSTDOptions(int level, int block, boolean checksum, boolean valida
     public ZSTDOptions {
         Checks.range(level, 1, 22, "level");
         Checks.range(block, 1, MAX_BLOCK, "block");
-        Checks.positive(limit, "limit");
+        Checks.natural(limit, "limit");
         Checks.positive(buffer, "buffer");
         Checks.positive(window, "window");
     }

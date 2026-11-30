@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0 - 2026-11-30
+
+- Messages start with a capital letter, as in "Decompressed size exceeds the limit of 600 bytes".
+- `decompress(input, size)` reports output past `size` as "Decompressed size exceeds the limit of N bytes", naming
+  the bound it stopped at, as the codec's limit does.
+- A decode limit of 0 is accepted and decodes only empty output; a negative limit is still an argument error.
+- LZ4 `HADOOP` decodes input that fails as Hadoop framing again as one raw block, as older parquet-cpp wrote
+  Parquet's `LZ4` pages. A block's declared size is checked against the limit only once its first chunk fits the
+  input, so input that is not Hadoop framing fails as `FORMAT`, not `LIMIT`.
+- `DeflateCodec` ignores bytes after the final block, as zlib and `java.util.zip.Inflater` do.
+- `DeflateOptions.withPartial(true)` returns what a truncated DEFLATE stream holds instead of failing, as
+  `java.util.zip.Inflater` does; corrupt data is still a `FORMAT` error. `DeflateOptions` gains a third component,
+  `partial`, so a record pattern written against 1.0.0 (`DeflateOptions(var level, var limit)`) no longer compiles;
+  the two-argument constructor remains.
+- `XXH32` and `XXH64` are exported in `com.libdbm.compress.hash`; `hash` and `update` reject a range outside the
+  array with `IndexOutOfBoundsException`.
+
 ## 1.0.0 - 2026-11-29
 
 First release, for Java 21, with no runtime dependencies and no `Unsafe`, JNI or native code.

@@ -201,7 +201,7 @@ class SnappyCodecTests {
         assertEquals(new SnappyOptions(SnappyFormat.RAW, 65536, Limits.DEFAULT, Limits.BUFFER), defaults);
         assertThrows(IllegalArgumentException.class, () -> defaults.withChunk(0));
         assertThrows(IllegalArgumentException.class, () -> defaults.withChunk(65537));
-        assertThrows(IllegalArgumentException.class, () -> defaults.withLimit(0));
+        assertThrows(IllegalArgumentException.class, () -> defaults.withLimit(-1));
         assertThrows(IllegalArgumentException.class, () -> defaults.withBuffer(-1));
     }
 

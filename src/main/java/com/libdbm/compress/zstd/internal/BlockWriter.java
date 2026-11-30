@@ -177,7 +177,7 @@ final class BlockWriter {
             return position;
         } catch (final IllegalStateException | Malformed error) {
             if (validate || strict) {
-                throw new IllegalStateException("compressed block encoding failed: " + error.getMessage(), error);
+                throw new IllegalStateException("Compressed block encoding failed. " + error.getMessage(), error);
             }
             finder.restore();
             return 0;
@@ -506,12 +506,12 @@ final class BlockWriter {
             final var produced = sequences.execute(block, after, size, literals, output, 0, from - first, end - first,
                     end - first, -1);
             if (produced != end - first) {
-                throw new IllegalStateException("block validation size mismatch: " + (produced + first) + " != "
+                throw new IllegalStateException("Block validation size mismatch: " + (produced + first) + " != "
                         + end);
             }
             for (var i = from; i < end; i++) {
                 if (output[i - first] != data[base + i]) {
-                    throw new IllegalStateException("block validation byte mismatch at " + i);
+                    throw new IllegalStateException("Block validation byte mismatch at " + i);
                 }
             }
             last = end;

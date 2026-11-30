@@ -135,7 +135,7 @@ final class FSE {
                     final var code = reader.read(2);
                     symbol += code;
                     if (symbol > highest + 1) {
-                        throw Malformed.format("zero run exceeds symbol capacity");
+                        throw Malformed.format("Zero run exceeds symbol capacity");
                     }
                     if (code < 3) {
                         break;
@@ -173,7 +173,7 @@ final class FSE {
             }
         }
         if (remaining != 1) {
-            throw Malformed.format("invalid normalized counts (remaining=" + remaining + ")");
+            throw Malformed.format("Invalid normalized counts (remaining=" + remaining + ")");
         }
         return (long) (offset + reader.bytes()) << 8 | log;
     }
@@ -198,7 +198,7 @@ final class FSE {
         private void ensure(final int count) {
             while (available < count) {
                 if (position >= end) {
-                    throw Malformed.format("unexpected end of data in an FSE table description");
+                    throw Malformed.format("Unexpected end of data in an FSE table description");
                 }
                 buffer |= (long) (data[position++] & 0xFF) << available;
                 available += 8;

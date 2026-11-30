@@ -75,14 +75,14 @@ public final class Member {
             return -1;
         }
         if ((data[offset] & 0xFF) != 0x1F || (data[offset + 1] & 0xFF) != 0x8B) {
-            throw Malformed.format("invalid GZIP magic number at position " + offset);
+            throw Malformed.format("Invalid GZIP magic number at position " + offset);
         }
         if (data[offset + 2] != 8) {
-            throw Malformed.format("unsupported compression method: " + (data[offset + 2] & 0xFF));
+            throw Malformed.format("Unsupported compression method: " + (data[offset + 2] & 0xFF));
         }
         final var flags = data[offset + 3] & 0xFF;
         if ((flags & 0xE0) != 0) {
-            throw Malformed.format("reserved GZIP FLG bits set: 0x" + Integer.toHexString(flags));
+            throw Malformed.format("Reserved GZIP FLG bits set: 0x" + Integer.toHexString(flags));
         }
         var position = offset + 10;
         if ((flags & FEXTRA) != 0) {
@@ -113,7 +113,7 @@ public final class Member {
             final var expected = (int) crc.getValue() & 0xFFFF;
             final var actual = (data[position] & 0xFF) | (data[position + 1] & 0xFF) << 8;
             if (actual != expected) {
-                throw Malformed.format("header CRC mismatch: expected 0x" + Integer.toHexString(expected) + ", got 0x"
+                throw Malformed.format("Header CRC mismatch: expected 0x" + Integer.toHexString(expected) + ", got 0x"
                         + Integer.toHexString(actual));
             }
             position += 2;
@@ -147,7 +147,7 @@ public final class Member {
         }
         final var length = u32(data, at + 4);
         if (length != (int) size) {
-            throw Malformed.format("size mismatch: expected " + Integer.toUnsignedLong(length) + ", got "
+            throw Malformed.format("Size mismatch: expected " + Integer.toUnsignedLong(length) + ", got "
                     + (size & 0xFFFFFFFFL));
         }
     }
@@ -187,7 +187,7 @@ public final class Member {
     public static int bound(final int header, final int length) {
         final var bound = (long) header + Encoder.bound(length) + 8L;
         if (bound > Blocks.MAX) {
-            throw new IllegalArgumentException("input too large for one GZIP member array: " + length);
+            throw new IllegalArgumentException("Input too large for one GZIP member array: " + length);
         }
         return (int) bound;
     }
@@ -242,7 +242,7 @@ public final class Member {
     /** Reads concatenated members into one output, bounded cumulatively. */
     public static final class Reader extends BlockDecompressor {
 
-        private final Inflater inflater = new Inflater();
+        private final Inflater inflater = new Inflater(false);
         private final CRC32 crc = new CRC32();
 
         /**
@@ -258,7 +258,7 @@ public final class Member {
         protected int decode(final byte[] input, final int offset, final int length, final byte[] output,
                 final int position, final int capacity) {
             if (length < 10) {
-                throw Malformed.format("invalid GZIP header: too short");
+                throw Malformed.format("Invalid GZIP header: too short");
             }
             final var end = offset + length;
             final var limit = position + capacity;
@@ -266,11 +266,11 @@ public final class Member {
             var op = position;
             while (ip < end) {
                 if (end - ip < 10) {
-                    throw Malformed.format("incomplete GZIP member at position " + (ip - offset));
+                    throw Malformed.format("Incomplete GZIP member at position " + (ip - offset));
                 }
                 final var size = parse(input, ip, end);
                 if (size < 0) {
-                    throw Malformed.format("truncated GZIP header at position " + (ip - offset));
+                    throw Malformed.format("Truncated GZIP header at position " + (ip - offset));
                 }
                 ip += size;
                 final int count;
@@ -281,7 +281,7 @@ public final class Member {
                 }
                 ip += inflater.consumed();
                 if (end - ip < 8) {
-                    throw Malformed.format("truncated GZIP trailer");
+                    throw Malformed.format("Truncated GZIP trailer");
                 }
                 crc.reset();
                 crc.update(output, op, count);

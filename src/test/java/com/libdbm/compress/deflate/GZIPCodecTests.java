@@ -154,7 +154,7 @@ class GZIPCodecTests {
     void testTheLimitIsCumulativeAcrossMembers() {
         final var member = CODEC.compress(new byte[3000]);
         final var limited = new GZIPCodec(GZIPOptions.defaults().withLimit(5000));
-        assertEquals(new ErrorDetails(Kind.LIMIT, "decompressed size exceeds the limit of 5000 bytes"),
+        assertEquals(new ErrorDetails(Kind.LIMIT, "Decompressed size exceeds the limit of 5000 bytes"),
                 limited.decompress(join(member, member)).error());
         assertEquals(3000, limited.decompress(member).value().length);
     }
@@ -229,7 +229,7 @@ class GZIPCodecTests {
         assertThrows(IllegalArgumentException.class, () -> defaults.withLevel(10));
         assertThrows(IllegalArgumentException.class, () -> defaults.withMtime(-1));
         assertThrows(IllegalArgumentException.class, () -> defaults.withMtime(1L << 32));
-        assertThrows(IllegalArgumentException.class, () -> defaults.withLimit(0));
+        assertThrows(IllegalArgumentException.class, () -> defaults.withLimit(-1));
         assertFalse(defaults.verified());
     }
 

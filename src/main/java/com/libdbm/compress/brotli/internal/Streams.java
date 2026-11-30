@@ -175,7 +175,7 @@ public final class Streams {
                         state.restore(saved);
                     }
                     if (end) {
-                        throw Malformed.format("truncated Brotli stream");
+                        throw Malformed.format("Truncated Brotli stream");
                     }
                     // The retry waits for twice the buffered input, capped at the buffer limit.
                     need = Math.min((length - cursor) * 2L, buffer);
@@ -187,7 +187,7 @@ public final class Streams {
                 need = 0;
             }
             if (done && (cursor < length || bit > 0)) {
-                throw Malformed.format("trailing bytes after the stream");
+                throw Malformed.format("Trailing bytes after the stream");
             }
         }
 

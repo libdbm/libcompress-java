@@ -34,11 +34,12 @@ public final class NoopCodec implements Codec {
     /**
      * A pass-through codec whose decoding is capped at {@code limit} bytes.
      *
-     * @param limit the decode limit in bytes, positive; {@link Limits#UNLIMITED} for trusted input only
+     * @param limit the decode limit in bytes, not negative (0 decodes only empty output); {@link Limits#UNLIMITED}
+     *     for trusted input only
      */
     public NoopCodec(final long limit) {
-        if (limit <= 0) {
-            throw new IllegalArgumentException("limit must be positive: " + limit);
+        if (limit < 0) {
+            throw new IllegalArgumentException("Limit must not be negative: " + limit);
         }
         this.limit = limit;
     }
@@ -51,7 +52,7 @@ public final class NoopCodec implements Codec {
     @Override
     public int bound(final int length) {
         if (length < 0) {
-            throw new IllegalArgumentException("length must not be negative: " + length);
+            throw new IllegalArgumentException("Length must not be negative: " + length);
         }
         return length;
     }
@@ -114,7 +115,7 @@ public final class NoopCodec implements Codec {
 
             private void check() throws IOException {
                 if (closed) {
-                    throw new IOException("stream closed");
+                    throw new IOException("Stream closed");
                 }
             }
         };
@@ -152,7 +153,7 @@ public final class NoopCodec implements Codec {
 
         @Override
         public void reset() throws IOException {
-            throw new IOException("mark and reset are not supported");
+            throw new IOException("Mark and reset are not supported");
         }
 
         @Override
@@ -195,7 +196,7 @@ public final class NoopCodec implements Codec {
 
         private void check() throws IOException {
             if (closed) {
-                throw new IOException("stream closed");
+                throw new IOException("Stream closed");
             }
             if (failure != null) {
                 throw failure;

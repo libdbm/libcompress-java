@@ -64,6 +64,8 @@ public final class Huffman {
 
     int[] table = new int[0];
     int root;
+    /** The longest code in the table, in bits: what an unassigned code may take before it is known to be one. */
+    int longest;
     private final int[] counts = new int[16];
     private final int[] starts = new int[16];
     private int[] reversed = new int[0];
@@ -117,12 +119,12 @@ public final class Huffman {
             for (var width = 1; width <= 15; width++) {
                 left = (left << 1) - counts[width];
                 if (left < 0) {
-                    throw Malformed.format("over-subscribed Huffman code");
+                    throw Malformed.format("Over-subscribed Huffman code");
                 }
             }
             // Incomplete codes are allowed only for the fixed tables, or a single 1-bit code (zlib's exception).
             if (left > 0 && !incomplete && bits > 1) {
-                throw Malformed.format("incomplete Huffman code");
+                throw Malformed.format("Incomplete Huffman code");
             }
         }
         var code = 0;
@@ -137,6 +139,7 @@ public final class Huffman {
             final var length = lengths[offset + symbol];
             reversed[symbol] = length == 0 ? 0 : Integer.reverse(starts[length]++) >>> (32 - length);
         }
+        longest = bits;
         root = Math.min(bits, ROOTS[kind]);
         final var size = 1 << root;
         final var mask = size - 1;

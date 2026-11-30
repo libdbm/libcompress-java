@@ -99,7 +99,7 @@ class EntropyTests {
         data[0] = 0x10;
         data[1] = (byte) 0xFE;
         final var error = assertThrows(Malformed.class, () -> FSE.counts(data, 0, data.length, new int[12], 11, 6));
-        assertEquals("zero run exceeds symbol capacity", error.getMessage());
+        assertEquals("Zero run exceeds symbol capacity", error.getMessage());
     }
 
     @Test

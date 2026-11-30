@@ -93,7 +93,7 @@ final class Flow {
                             final var length = octet() | octet() << 8;
                             final var complement = octet() | octet() << 8;
                             if ((length ^ complement) != 0xFFFF) {
-                                throw Malformed.format("stored block length mismatch");
+                                throw Malformed.format("Stored block length mismatch");
                             }
                             remaining = length;
                             mode = 1;
@@ -107,7 +107,7 @@ final class Flow {
                             dynamic();
                             mode = 2;
                         }
-                        default -> throw Malformed.format("invalid block type: " + type);
+                        default -> throw Malformed.format("Invalid block type: " + type);
                     }
                 }
                 case 1 -> {
@@ -118,7 +118,7 @@ final class Flow {
                             remaining--;
                         } else {
                             if (next == end && !fetch()) {
-                                throw Malformed.format("unexpected end of GZIP stream");
+                                throw Malformed.format("Unexpected end of GZIP stream");
                             }
                             final var chunk = Math.min(Math.min(remaining, window.length - filled), end - next);
                             System.arraycopy(input, next, window, filled, chunk);
@@ -166,7 +166,7 @@ final class Flow {
             return value;
         }
         if (next == end && !fetch()) {
-            throw Malformed.format("unexpected end of GZIP stream");
+            throw Malformed.format("Unexpected end of GZIP stream");
         }
         return input[next++] & 0xFF;
     }
@@ -195,7 +195,7 @@ final class Flow {
         var read = source.read(input, 0, input.length);
         for (var stalls = 1; read == 0; stalls++) {
             if (stalls == DecodingStream.STALLS) {
-                throw new IOException("source returned no bytes " + stalls + " times in a row");
+                throw new IOException("Source returned no bytes " + stalls + " times in a row");
             }
             read = source.read(input, 0, input.length);
         }
@@ -237,7 +237,7 @@ final class Flow {
             refill();
         }
         if (count - extra < need) {
-            throw Malformed.format("unexpected end of DEFLATE stream");
+            throw Malformed.format("Unexpected end of DEFLATE stream");
         }
         final var value = (int) (hold & ((1L << need) - 1));
         hold >>>= need;
@@ -256,10 +256,10 @@ final class Flow {
         }
         final var used = entry & 0xF;
         if (used == 0) {
-            throw Malformed.format("invalid Huffman code");
+            throw Malformed.format("Invalid Huffman code");
         }
         if (used > count - extra) {
-            throw Malformed.format("unexpected end of DEFLATE stream");
+            throw Malformed.format("Unexpected end of DEFLATE stream");
         }
         hold >>>= used;
         count -= used;
@@ -273,7 +273,7 @@ final class Flow {
         if (literal > 286 || distance > 30) {
             // RFC 1951 allows 286 literal and length codes; 31 and 32 distance codes are unused, and zlib rejects
             // them too.
-            throw Malformed.format("too many length or distance symbols");
+            throw Malformed.format("Too many length or distance symbols");
         }
         Arrays.fill(order, 0);
         for (var i = 0; i < codes; i++) {
@@ -292,7 +292,7 @@ final class Flow {
             final int repeat;
             if (symbol == 16) {
                 if (at == 0) {
-                    throw Malformed.format("invalid repeat code at start");
+                    throw Malformed.format("Invalid repeat code at start");
                 }
                 value = lengths[at - 1];
                 repeat = bits(2) + 3;
@@ -305,7 +305,7 @@ final class Flow {
                 repeat = bits(7) + 11;
             }
             if (repeat > size - at) {
-                throw Malformed.format("run-length code overruns code-length table");
+                throw Malformed.format("Run-length code overruns code-length table");
             }
             Arrays.fill(lengths, at, at + repeat, value);
             at += repeat;
@@ -342,16 +342,16 @@ final class Flow {
                 return true;
             }
             if ((entry & Huffman.EXCEPTION) != 0) {
-                throw Malformed.format("invalid literal/length symbol: " + (entry >>> 16));
+                throw Malformed.format("Invalid literal/length symbol: " + (entry >>> 16));
             }
             final var length = (entry >>> 16) + bits((entry >>> 4) & 0xF);
             final var link = symbol(distances);
             if ((link & Huffman.EXCEPTION) != 0) {
-                throw Malformed.format("invalid distance code: " + (link >>> 16));
+                throw Malformed.format("Invalid distance code: " + (link >>> 16));
             }
             final var distance = (link >>> 16) + bits((link >>> 4) & 0xF);
             if (distance > total) {
-                throw Malformed.format("distance exceeds output size: distance=" + distance + ", outputLength="
+                throw Malformed.format("Distance exceeds output size: distance=" + distance + ", outputLength="
                         + total);
             }
             filled = Matches.copy(window, filled, distance, length, window.length);
@@ -432,7 +432,7 @@ final class Flow {
             }
             final var distance = value(link);
             if (distance > base + op) {
-                throw Malformed.format("distance exceeds output size: distance=" + distance + ", outputLength="
+                throw Malformed.format("Distance exceeds output size: distance=" + distance + ", outputLength="
                         + (base + op));
             }
             op = Matches.copy(window, op, distance, length, window.length);

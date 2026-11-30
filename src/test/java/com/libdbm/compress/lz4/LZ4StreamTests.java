@@ -172,7 +172,7 @@ class LZ4StreamTests {
         compressed[compressed.length - 1] ^= 1;
         try (var input = verified.input(new ByteArrayInputStream(compressed))) {
             final var error = assertThrows(CompressionException.class, () -> input.read(new byte[4096]));
-            assertEquals("format: content checksum mismatch", error.getMessage());
+            assertEquals("format: Content checksum mismatch", error.getMessage());
         }
     }
 
@@ -211,7 +211,7 @@ class LZ4StreamTests {
         final var codec = new LZ4Codec(LZ4Options.defaults().withLimit(5000));
         final var error = assertThrows(CompressionException.class,
                 () -> Streaming.decompress(codec, join(List.of(frame, frame)), 1 << 16));
-        assertEquals("limit: decompressed size exceeds the limit of 5000 bytes", error.getMessage());
+        assertEquals("limit: Decompressed size exceeds the limit of 5000 bytes", error.getMessage());
     }
 
     @Test

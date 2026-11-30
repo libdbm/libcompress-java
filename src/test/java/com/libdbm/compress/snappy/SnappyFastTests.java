@@ -134,10 +134,10 @@ class SnappyFastTests {
     void testAnOffsetBeforeTheStartFailsInTheFastLoop() {
         for (final var copy : List.of(copy1(201, 4), copy2(201, 8), copy4(201, 8))) {
             final var data = block(List.of(literal(BEFORE), copy, literal(AFTER)), -1);
-            assertEquals(new ErrorDetails(Kind.FORMAT, "invalid offset: 201 at position 200"), outcome(data));
+            assertEquals(new ErrorDetails(Kind.FORMAT, "Invalid offset: 201 at position 200"), outcome(data));
         }
         final var zero = block(List.of(literal(BEFORE), copy2(0, 8), literal(AFTER)), -1);
-        assertEquals(new ErrorDetails(Kind.FORMAT, "invalid offset: 0 at position 200"), outcome(zero));
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Invalid offset: 0 at position 200"), outcome(zero));
     }
 
     @Test
@@ -152,20 +152,20 @@ class SnappyFastTests {
             }
             final var produced = 200 + 60 * pair[1];
             for (var declared = 201; declared < produced; declared++) {
-                assertEquals(new ErrorDetails(Kind.FORMAT, "copy write exceeds output buffer"),
+                assertEquals(new ErrorDetails(Kind.FORMAT, "Copy write exceeds output buffer"),
                         outcome(block(elements, declared)),
                         "offset=" + pair[0] + " length=" + pair[1] + " declared=" + declared);
             }
         }
         final var literal = block(List.of(literal(BEFORE), literal(AFTER)), 300);
-        assertEquals(new ErrorDetails(Kind.FORMAT, "literal write exceeds output buffer"), outcome(literal));
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Literal write exceeds output buffer"), outcome(literal));
         final var elements = new ArrayList<byte[]>();
         elements.add(literal(BEFORE));
         for (var i = 0; i < 60; i++) {
             elements.add(copy2(100, 50));
         }
         final var produced = 200 + 60 * 50;
-        assertEquals(new ErrorDetails(Kind.FORMAT, "decompressed size mismatch: expected " + (produced + 1)
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Decompressed size mismatch: expected " + (produced + 1)
                 + ", got " + produced), outcome(block(elements, produced + 1)));
     }
 
@@ -183,7 +183,7 @@ class SnappyFastTests {
                 elements.addAll(tail);
                 final var produced = produced(join(elements));
                 for (final var extra : new int[] {1, 8, 70, 71, 72, 200}) {
-                    assertEquals(new ErrorDetails(Kind.FORMAT, "decompressed size mismatch: expected "
+                    assertEquals(new ErrorDetails(Kind.FORMAT, "Decompressed size mismatch: expected "
                             + (produced + extra) + ", got " + produced), outcome(block(elements, produced + extra)),
                             "size=" + size + " tail=" + tail.size() + " extra=" + extra);
                 }
@@ -366,22 +366,22 @@ class SnappyFastTests {
      */
     private static Object reference(final byte[] data) {
         if (data.length == 0) {
-            return new ErrorDetails(Kind.FORMAT, "cannot decompress empty input");
+            return new ErrorDetails(Kind.FORMAT, "Cannot decompress empty input");
         }
         final long packed;
         try {
             packed = Varint.read(data, 0, data.length, 5);
         } catch (final Malformed error) {
-            return new ErrorDetails(Kind.FORMAT, "invalid Snappy length prefix: " + error.getMessage());
+            return new ErrorDetails(Kind.FORMAT, "Invalid Snappy length prefix. " + error.getMessage());
         }
         final var length = Varint.value(packed);
         if (length > Limits.DEFAULT) {
-            return new ErrorDetails(Kind.LIMIT, "decompressed size exceeds the limit of " + Limits.DEFAULT + " bytes");
+            return new ErrorDetails(Kind.LIMIT, "Decompressed size exceeds the limit of " + Limits.DEFAULT + " bytes");
         }
         var source = Varint.size(packed);
         final var expansion = (data.length - source) * 64L / 3;
         if (length > expansion) {
-            return new ErrorDetails(Kind.FORMAT, "declared length " + length + " exceeds the maximum expansion ("
+            return new ErrorDetails(Kind.FORMAT, "Declared length " + length + " exceeds the maximum expansion ("
                     + expansion + ") of " + (data.length - source) + " bytes");
         }
         final var output = new byte[(int) length];
@@ -394,7 +394,7 @@ class SnappyFastTests {
                 if (size >= 60) {
                     final var extra = (int) size - 59;
                     if (source + extra > data.length) {
-                        return new ErrorDetails(Kind.FORMAT, "truncated literal length at offset " + source);
+                        return new ErrorDetails(Kind.FORMAT, "Truncated literal length at offset " + source);
                     }
                     size = 0;
                     for (var i = 0; i < extra; i++) {
@@ -404,10 +404,10 @@ class SnappyFastTests {
                 }
                 size++;
                 if (size > data.length - source) {
-                    return new ErrorDetails(Kind.FORMAT, "literal extends past end of input");
+                    return new ErrorDetails(Kind.FORMAT, "Literal extends past end of input");
                 }
                 if (size > length - target) {
-                    return new ErrorDetails(Kind.FORMAT, "literal write exceeds output buffer");
+                    return new ErrorDetails(Kind.FORMAT, "Literal write exceeds output buffer");
                 }
                 for (var i = 0; i < size; i++) {
                     output[target++] = data[source++];
@@ -416,7 +416,7 @@ class SnappyFastTests {
             }
             final var width = new int[] {0, 2, 3, 5}[tag & 3];
             if (source + width > data.length) {
-                return new ErrorDetails(Kind.FORMAT, "truncated copy tag at offset " + source);
+                return new ErrorDetails(Kind.FORMAT, "Truncated copy tag at offset " + source);
             }
             final var size = (tag & 3) == 1 ? 4 + ((tag >> 2) & 7) : (tag >> 2) + 1;
             long offset = 0;
@@ -429,18 +429,18 @@ class SnappyFastTests {
             }
             source += width;
             if (offset == 0 || offset > target) {
-                return new ErrorDetails(Kind.FORMAT, "invalid offset: " + Math.min(offset, Integer.MAX_VALUE)
+                return new ErrorDetails(Kind.FORMAT, "Invalid offset: " + Math.min(offset, Integer.MAX_VALUE)
                         + " at position " + target);
             }
             if (size > length - target) {
-                return new ErrorDetails(Kind.FORMAT, "copy write exceeds output buffer");
+                return new ErrorDetails(Kind.FORMAT, "Copy write exceeds output buffer");
             }
             for (var i = 0; i < size; i++, target++) {
                 output[target] = output[(int) (target - offset)];
             }
         }
         if (target != length) {
-            return new ErrorDetails(Kind.FORMAT, "decompressed size mismatch: expected " + length + ", got " + target);
+            return new ErrorDetails(Kind.FORMAT, "Decompressed size mismatch: expected " + length + ", got " + target);
         }
         return output;
     }

@@ -75,7 +75,7 @@ public final class Blocks {
     public static Result<byte[], ErrorDetails> exact(final Decompressor decompressor, final byte[] input,
             final int size, final long limit) {
         if (size < 0) {
-            throw new IllegalArgumentException("size must not be negative: " + size);
+            throw new IllegalArgumentException("Size must not be negative: " + size);
         }
         if (size > MAX && limit > MAX) {
             return Result.fail(Kind.LIMIT, Malformed.largest().getMessage());
@@ -93,15 +93,13 @@ public final class Blocks {
             return beyond(size, limit);
         }
         if (count != size) {
-            return Result.fail(Kind.FORMAT, "decompressed size " + count + " != expected size " + size);
+            return Result.fail(Kind.FORMAT, "Decompressed size " + count + " != expected size " + size);
         }
         return Result.ok(output);
     }
 
     /** The failure for output past the expected {@code size}, or past {@code limit} when that is smaller. */
     private static Result<byte[], ErrorDetails> beyond(final int size, final long limit) {
-        return size <= limit
-                ? Result.fail(Kind.LIMIT, "decompressed size exceeds the expected size of " + size + " bytes")
-                : Result.fail(Kind.LIMIT, Malformed.limit(limit).getMessage());
+        return Result.fail(Kind.LIMIT, Malformed.limit(Math.min(size, limit)).getMessage());
     }
 }

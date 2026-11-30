@@ -148,7 +148,7 @@ class BrotliStreamTests {
         final var codec = new BrotliCodec(BrotliOptions.defaults().withLimit(limit));
         final var error = assertThrows(CompressionException.class,
                 () -> Streaming.decompress(codec, compressed, 1 << 16));
-        assertEquals("limit: decompressed size exceeds the limit of " + limit + " bytes", error.getMessage());
+        assertEquals("limit: Decompressed size exceeds the limit of " + limit + " bytes", error.getMessage());
     }
 
     /** Keeps what it is given, then zeros the caller's array. */

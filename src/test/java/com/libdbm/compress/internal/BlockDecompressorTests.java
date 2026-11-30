@@ -86,7 +86,7 @@ class BlockDecompressorTests {
         final var expander = new Expander(250);
         final var error = Blocks.grow(expander, new byte[] {100, 100, 100}, 250, 64).error();
         assertEquals(Kind.LIMIT, error.kind());
-        assertEquals("decompressed size exceeds the limit of 250 bytes", error.message());
+        assertEquals("Decompressed size exceeds the limit of 250 bytes", error.message());
         assertEquals(List.of(64, 128, 250), expander.capacities);
     }
 
@@ -100,9 +100,9 @@ class BlockDecompressorTests {
     void testExactKeepsTheMessageOfAHardLimit() {
         final var hard = Blocks.exact(new Expander(100), new byte[] {127}, 50, 100).error();
         assertEquals(Kind.LIMIT, hard.kind());
-        assertEquals("frame window of 1048576 bytes exceeds the largest accepted window of 1024 bytes", hard.message());
+        assertEquals("Frame window of 1048576 bytes exceeds the largest accepted window of 1024 bytes", hard.message());
         final var soft = Blocks.exact(new Expander(100), new byte[] {5}, 3, 100).error();
-        assertEquals("decompressed size exceeds the expected size of 3 bytes", soft.message());
+        assertEquals("Decompressed size exceeds the limit of 3 bytes", soft.message());
     }
 
     @Test

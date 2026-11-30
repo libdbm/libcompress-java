@@ -7,10 +7,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Arrays;
 import com.libdbm.compress.Kind;
+import com.libdbm.compress.hash.XXH32;
 import com.libdbm.compress.internal.DecodingStream;
 import com.libdbm.compress.internal.EncodingStream;
 import com.libdbm.compress.internal.Malformed;
-import com.libdbm.compress.internal.XXH32;
 
 /**
  * LZ4 frame streams. The encoder writes one frame of linked blocks, so matches span writes; the decoder emits a block
@@ -186,7 +186,7 @@ public final class Streams {
                 }
             }
             if (end && !ready() && (header != null || skipping > 0 || cursor < length)) {
-                throw Malformed.format("incomplete LZ4 frame at end of stream");
+                throw Malformed.format("Incomplete LZ4 frame at end of stream");
             }
         }
 
@@ -223,7 +223,7 @@ public final class Streams {
             }
             final var size = field & 0x7FFFFFFF;
             if (size > header.block()) {
-                throw Malformed.format("block size " + size + " exceeds maximum " + header.block());
+                throw Malformed.format("Block size " + size + " exceeds maximum " + header.block());
             }
             final var trailer = header.blocks() ? 4 : 0;
             if (length - cursor < 4L + size + trailer) {
@@ -231,7 +231,7 @@ public final class Streams {
             }
             final var at = cursor + 4;
             if (header.blocks() && (int) INT.get(input, at + size) != XXH32.hash(input, at, size, 0)) {
-                throw Malformed.format("block checksum mismatch");
+                throw Malformed.format("Block checksum mismatch");
             }
             final var budget = remaining();
             final var uncompressed = (field & 0x80000000) != 0;
@@ -271,7 +271,7 @@ public final class Streams {
                 } catch (final Malformed error) {
                     if (error.kind() == Kind.LIMIT) {
                         throw header.block() <= budget
-                                ? Malformed.format("block decodes past the maximum block size " + header.block())
+                                ? Malformed.format("Block decodes past the maximum block size " + header.block())
                                 : exceeded();
                     }
                     throw error;
@@ -289,12 +289,12 @@ public final class Streams {
                     return false;
                 }
                 if ((int) INT.get(input, cursor) != digest.digest()) {
-                    throw Malformed.format("content checksum mismatch");
+                    throw Malformed.format("Content checksum mismatch");
                 }
                 cursor += 4;
             }
             if (header.size() >= 0 && count != header.size()) {
-                throw Malformed.format("decompressed size " + count + " != expected " + header.size());
+                throw Malformed.format("Decompressed size " + count + " != expected " + header.size());
             }
             release();
             header = null;

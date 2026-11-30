@@ -45,7 +45,7 @@ class NoopCodecTests {
     void testDecompressBeyondTheLimitIsALimitNamingIt() {
         final var error = new NoopCodec(10).decompress(new byte[11]).error();
         assertEquals(Kind.LIMIT, error.kind());
-        assertEquals("decompressed size exceeds the limit of 10 bytes", error.message());
+        assertEquals("Decompressed size exceeds the limit of 10 bytes", error.message());
     }
 
     @Test
@@ -62,7 +62,7 @@ class NoopCodecTests {
     void testInputLongerThanSizeIsALimit() {
         final var error = new NoopCodec().decompress(DATA, DATA.length - 1).error();
         assertEquals(Kind.LIMIT, error.kind());
-        assertEquals("decompressed size exceeds the expected size of " + (DATA.length - 1) + " bytes",
+        assertEquals("Decompressed size exceeds the limit of " + (DATA.length - 1) + " bytes",
                 error.message());
     }
 
@@ -70,21 +70,21 @@ class NoopCodecTests {
     void testInputShorterThanSizeIsAFormatError() {
         final var error = new NoopCodec().decompress(DATA, DATA.length + 1).error();
         assertEquals(Kind.FORMAT, error.kind());
-        assertEquals("decompressed size " + DATA.length + " != expected size " + (DATA.length + 1), error.message());
+        assertEquals("Decompressed size " + DATA.length + " != expected size " + (DATA.length + 1), error.message());
     }
 
     @Test
     void testASizeAboveTheLimitIsCappedByTheLimit() {
         final var error = new NoopCodec(4).decompress(DATA, DATA.length).error();
         assertEquals(Kind.LIMIT, error.kind());
-        assertEquals("decompressed size exceeds the limit of 4 bytes", error.message());
+        assertEquals("Decompressed size exceeds the limit of 4 bytes", error.message());
     }
 
     @Test
     void testASizeNoArrayCanHoldIsALimit() {
         final var error = new NoopCodec(Limits.UNLIMITED).decompress(DATA, Integer.MAX_VALUE).error();
         assertEquals(Kind.LIMIT, error.kind());
-        assertEquals("decompressed size exceeds the largest array of " + (Integer.MAX_VALUE - 8) + " bytes",
+        assertEquals("Decompressed size exceeds the largest array of " + (Integer.MAX_VALUE - 8) + " bytes",
                 error.message());
     }
 
@@ -94,8 +94,8 @@ class NoopCodecTests {
     }
 
     @Test
-    void testANonPositiveLimitIsAnArgumentError() {
-        assertThrows(IllegalArgumentException.class, () -> new NoopCodec(0));
+    void testANegativeLimitIsAnArgumentError() {
+        assertThrows(IllegalArgumentException.class, () -> new NoopCodec(-1));
     }
 
     @Test
@@ -113,7 +113,7 @@ class NoopCodecTests {
         final var output = new byte[4];
         final var error = new NoopCodec().decompressor().decompress(DATA, 0, DATA.length, output, 0, 4).error();
         assertEquals(Kind.LIMIT, error.kind());
-        assertEquals("decompressed size exceeds the limit of 4 bytes", error.message());
+        assertEquals("Decompressed size exceeds the limit of 4 bytes", error.message());
     }
 
     @Test

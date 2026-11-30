@@ -17,7 +17,7 @@ final class BitReader {
         private static final long serialVersionUID = 1L;
 
         private Underflow() {
-            super("unexpected end of input", null, false, false);
+            super("Unexpected end of input", null, false, false);
         }
     }
 

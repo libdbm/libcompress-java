@@ -1,6 +1,8 @@
-package com.libdbm.compress.internal;
+package com.libdbm.compress.hash;
 
 import static com.libdbm.compress.internal.Views.INT;
+
+import java.util.Objects;
 
 /**
  * The XXH32 hash, one-shot ({@link #hash(byte[], int, int, int)}) or incremental ({@link #update(byte[], int, int)}
@@ -46,6 +48,7 @@ public final class XXH32 {
      * @return the hash
      */
     public static int hash(final byte[] data, final int offset, final int length, final int seed) {
+        Objects.checkFromIndexSize(offset, length, data.length);
         final var end = offset + length;
         var index = offset;
         int h32;
@@ -78,6 +81,7 @@ public final class XXH32 {
      * @param length the number of bytes
      */
     public void update(final byte[] data, final int offset, final int length) {
+        Objects.checkFromIndexSize(offset, length, data.length);
         var index = offset;
         final var end = offset + length;
         total += length;

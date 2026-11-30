@@ -48,11 +48,11 @@ public final class Encoder extends ArrayCompressor {
      */
     public static int bound(final int length) {
         if (length < 0) {
-            throw new IllegalArgumentException("length must not be negative: " + length);
+            throw new IllegalArgumentException("Length must not be negative: " + length);
         }
         final var size = (long) length + length / 255 + 16;
         if (size > Blocks.MAX) {
-            throw new IllegalArgumentException("compressed size exceeds array limit for length: " + length);
+            throw new IllegalArgumentException("Compressed size exceeds array limit for length: " + length);
         }
         return (int) size;
     }

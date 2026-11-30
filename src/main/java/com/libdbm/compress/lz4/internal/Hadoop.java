@@ -13,6 +13,9 @@ import com.libdbm.compress.internal.Malformed;
  * Hadoop block framing (Parquet's legacy {@code LZ4} codec): outer blocks of a big-endian 32-bit uncompressed length,
  * each followed by one or more inner chunks of a big-endian 32-bit compressed length and a raw block. Each chunk
  * decodes on its own, so matches cannot reach into an earlier chunk.
+ *
+ * <p>Input that fails as Hadoop framing is decoded again as one raw block, as older parquet-cpp wrote Parquet's
+ * {@code LZ4} pages.
  */
 public final class Hadoop {
 
@@ -30,7 +33,7 @@ public final class Hadoop {
     public static int bound(final int length) {
         final var bound = 8L + length + length / 255L + 16L;
         if (bound > Blocks.MAX) {
-            throw new IllegalArgumentException("input too large for one Hadoop LZ4 array: " + length);
+            throw new IllegalArgumentException("Input too large for one Hadoop LZ4 array: " + length);
         }
         return (int) bound;
     }
@@ -90,7 +93,7 @@ public final class Hadoop {
         }
     }
 
-    /** Reads any number of outer blocks, each of one or more chunks. */
+    /** Reads any number of outer blocks, each of one or more chunks, or else one raw block. */
     public static final class Reader extends BlockDecompressor {
 
         private final Decoder decoder = new Decoder(Long.MAX_VALUE);
@@ -107,8 +110,25 @@ public final class Hadoop {
         @Override
         protected int decode(final byte[] input, final int offset, final int length, final byte[] output,
                 final int position, final int capacity) {
+            try {
+                return framed(input, offset, length, output, position, capacity);
+            } catch (final Malformed error) {
+                if (length == 0) {
+                    throw error;
+                }
+                try {
+                    return decoder.block(input, offset, length, output, position, position, capacity);
+                } catch (final Malformed fallback) {
+                    // A raw block that outgrew the buffer may fit a larger one; otherwise the framing's error stands.
+                    throw fallback.kind() == Kind.LIMIT && !fallback.hard() ? fallback : error;
+                }
+            }
+        }
+
+        private int framed(final byte[] input, final int offset, final int length, final byte[] output,
+                final int position, final int capacity) {
             if (length == 0) {
-                throw Malformed.format("empty LZ4 input");
+                throw Malformed.format("Empty LZ4 input");
             }
             final var end = offset + length;
             var ip = offset;
@@ -116,9 +136,6 @@ public final class Hadoop {
             while (ip < end) {
                 final var total = Integer.toUnsignedLong(u32(input, ip, end));
                 ip += 4;
-                if (total > limit() - (op - position)) {
-                    throw Malformed.exceeded(limit());
-                }
                 // At least one chunk per block: Arrow writes one even for empty data.
                 var produced = 0L;
                 do {
@@ -126,6 +143,10 @@ public final class Hadoop {
                     ip += 4;
                     if (size > end - ip) {
                         throw Malformed.format("Hadoop LZ4 chunk extends past the input");
+                    }
+                    // The declared total is checked once a chunk shows the input is Hadoop framing at all.
+                    if (produced == 0 && total > limit() - (op - position)) {
+                        throw Malformed.exceeded(limit());
                     }
                     final var left = total - produced;
                     final var room = capacity - (op - position);
@@ -151,7 +172,7 @@ public final class Hadoop {
 
         private static int u32(final byte[] input, final int ip, final int end) {
             if (end - ip < 4) {
-                throw Malformed.format("truncated Hadoop LZ4 length");
+                throw Malformed.format("Truncated Hadoop LZ4 length");
             }
             return (int) INT.get(input, ip);
         }

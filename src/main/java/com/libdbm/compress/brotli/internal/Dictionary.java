@@ -59,12 +59,12 @@ final class Dictionary {
      */
     static int word(final byte[] output, final int position, final int length, final int id, final int room) {
         if (length < 4 || length > 24) {
-            throw Malformed.format("invalid dictionary word length");
+            throw Malformed.format("Invalid dictionary word length");
         }
         final var bits = BITS[length];
         final var transform = id >> bits;
         if (transform >= TRANSFORMS) {
-            throw Malformed.format("invalid dictionary transform");
+            throw Malformed.format("Invalid dictionary transform");
         }
         var start = OFFSETS[length] + (id & ((1 << bits) - 1)) * length;
         var end = start + length;
@@ -78,7 +78,7 @@ final class Dictionary {
         final var suffix = Tables.SUFFIXES[transform];
         final var total = prefix.length + (end - start) + suffix.length;
         if (total > room) {
-            throw Malformed.format("dictionary word exceeds the meta-block length");
+            throw Malformed.format("Dictionary word exceeds the meta-block length");
         }
         var at = position;
         for (final var value : prefix) {
@@ -136,17 +136,17 @@ final class Dictionary {
     private static byte[] load() {
         try (var input = Dictionary.class.getResourceAsStream("dictionary.bin")) {
             if (input == null) {
-                throw new IllegalStateException("the Brotli dictionary resource is missing");
+                throw new IllegalStateException("The Brotli dictionary resource is missing");
             }
             final var bytes = input.readAllBytes();
             final var digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
             if (bytes.length != SIZE || !digest.equals(DIGEST)) {
-                throw new IllegalStateException("the Brotli dictionary resource is corrupt: " + bytes.length
+                throw new IllegalStateException("The Brotli dictionary resource is corrupt: " + bytes.length
                         + " bytes, SHA-256 " + digest);
             }
             return bytes;
         } catch (final IOException error) {
-            throw new UncheckedIOException("the Brotli dictionary resource cannot be read", error);
+            throw new UncheckedIOException("The Brotli dictionary resource cannot be read", error);
         } catch (final NoSuchAlgorithmException error) {
             throw new IllegalStateException("SHA-256 is not available", error);
         }

@@ -118,7 +118,7 @@ class BrotliDecodeTests {
         for (final var window : new int[] {9, 25}) {
             assertThrows(IllegalArgumentException.class, () -> BrotliOptions.defaults().withWindow(window));
         }
-        assertThrows(IllegalArgumentException.class, () -> BrotliOptions.defaults().withLimit(0));
+        assertThrows(IllegalArgumentException.class, () -> BrotliOptions.defaults().withLimit(-1));
         assertEquals("BROTLI", CODEC.name());
     }
 

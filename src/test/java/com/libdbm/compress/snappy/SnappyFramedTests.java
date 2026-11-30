@@ -163,7 +163,7 @@ class SnappyFramedTests {
         compressed[14] ^= 1;
         final var error = FRAMED.decompress(compressed).error();
         assertEquals(Kind.FORMAT, error.kind());
-        assertTrue(error.message().startsWith("checksum mismatch"), error.message());
+        assertTrue(error.message().startsWith("Checksum mismatch"), error.message());
         final var plain = stored("plain".getBytes());
         plain[5] ^= 1;
         assertEquals(Kind.FORMAT, FRAMED.decompress(join(IDENTIFIER, plain)).error().kind());
@@ -174,15 +174,15 @@ class SnappyFramedTests {
         final var big = new byte[65537];
         final var body = ByteBuffer.allocate(4 + big.length).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(checksum(big)).put(big).array();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "uncompressed chunk size 65537 exceeds maximum 65536"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Uncompressed chunk size 65537 exceeds maximum 65536"),
                 FRAMED.decompress(join(IDENTIFIER, chunk(0x01, body))).error());
         final var raw = new SnappyCodec().compress(big);
         final var compressed = ByteBuffer.allocate(4 + raw.length).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(checksum(big)).put(raw).array();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "compressed chunk decodes to more than 65536 bytes"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Compressed chunk decodes to more than 65536 bytes"),
                 FRAMED.decompress(join(IDENTIFIER, chunk(0x00, compressed))).error());
         final var small = new SnappyCodec(FRAMED.options().withLimit(1024));
-        assertEquals(new ErrorDetails(Kind.FORMAT, "compressed chunk decodes to more than 65536 bytes"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Compressed chunk decodes to more than 65536 bytes"),
                 small.decompress(join(IDENTIFIER, chunk(0x00, compressed))).error());
     }
 
@@ -202,7 +202,7 @@ class SnappyFramedTests {
         assertArrayEquals(data, FRAMED.input(new ByteArrayInputStream(stream)).readAllBytes());
         // The bound allows a 5-byte length varint as well; a body past that is rejected before decoding.
         final var over = ByteBuffer.allocate(4 + 5 + 6 * Framed.CHUNK + 1).put(body).array();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "compressed chunk size 393226 exceeds maximum 393225"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Compressed chunk size 393226 exceeds maximum 393225"),
                 FRAMED.decompress(join(IDENTIFIER, chunk(0x00, over))).error());
     }
 
@@ -210,7 +210,7 @@ class SnappyFramedTests {
     void testTheLimitIsCumulativeAcrossChunks() {
         final var compressed = chunked(1000).compress(new byte[5000]);
         final var limited = new SnappyCodec(FRAMED.options().withLimit(4000));
-        assertEquals(new ErrorDetails(Kind.LIMIT, "decompressed size exceeds the limit of 4000 bytes"),
+        assertEquals(new ErrorDetails(Kind.LIMIT, "Decompressed size exceeds the limit of 4000 bytes"),
                 limited.decompress(compressed).error());
     }
 

@@ -47,7 +47,7 @@ public final class Encoder extends ArrayCompressor {
         final var blocks = Math.max(1, ((long) length + Emitter.BLOCK - 1) / Emitter.BLOCK);
         final var bound = length + 5 * blocks + 3;
         if (bound > Blocks.MAX) {
-            throw new IllegalArgumentException("length " + length + " has no Brotli bound that fits an array");
+            throw new IllegalArgumentException("Length " + length + " has no Brotli bound that fits an array");
         }
         return (int) bound;
     }

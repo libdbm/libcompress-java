@@ -13,7 +13,7 @@ import com.libdbm.compress.CompressionException;
 import com.libdbm.compress.ErrorDetails;
 import com.libdbm.compress.Kind;
 import com.libdbm.compress.Limits;
-import com.libdbm.compress.internal.XXH64;
+import com.libdbm.compress.hash.XXH64;
 import com.libdbm.compress.support.Corpus;
 import com.libdbm.compress.support.Streaming;
 import com.libdbm.compress.zstd.internal.Frame;
@@ -98,7 +98,7 @@ class ZSTDFrameTests {
     @Test
     void testABlockLargerThanTheWindowIsRejected() {
         final var frame = new Builder(0x00, 0, 0, 0).rle(7, 1025, true).bytes();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "block size 1025 exceeds maximum 1024 bytes"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Block size 1025 exceeds maximum 1024 bytes"),
                 CODEC.decompress(frame).error());
     }
 
@@ -111,13 +111,13 @@ class ZSTDFrameTests {
         final var bad = new Builder(0x24, -1, data.length, 1).raw(data, true).u32(digest ^ 1).bytes();
         assertEquals(Kind.FORMAT, CODEC.decompress(bad).error().kind());
         final var missing = new Builder(0x24, -1, data.length, 1).raw(data, true).bytes();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "missing content checksum"), CODEC.decompress(missing).error());
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Missing content checksum"), CODEC.decompress(missing).error());
     }
 
     @Test
     void testTheContentSizeMustMatch() {
         final var frame = single(9).raw("short".getBytes(), true).bytes();
-        assertEquals(new ErrorDetails(Kind.FORMAT, "content size mismatch: expected 9, got 5"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Content size mismatch: expected 9, got 5"),
                 CODEC.decompress(frame).error());
     }
 
@@ -144,13 +144,13 @@ class ZSTDFrameTests {
     void testStructuralErrorsAreFormatErrors() {
         assertEquals(Kind.FORMAT, CODEC.decompress(new byte[0]).error().kind());
         assertEquals(Kind.FORMAT, CODEC.decompress(new byte[] {1, 2, 3, 4, 5, 6}).error().kind());
-        assertEquals(new ErrorDetails(Kind.FORMAT, "frame header descriptor reserved bit is set"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Frame header descriptor reserved bit is set"),
                 CODEC.decompress(new Builder(0x28, -1, 0, 1).bytes()).error());
-        assertEquals(new ErrorDetails(Kind.FORMAT, "unexpected end of frame while reading block header"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Unexpected end of frame while reading block header"),
                 CODEC.decompress(single(0).bytes()).error());
-        assertEquals(new ErrorDetails(Kind.FORMAT, "reserved block type encountered"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Reserved block type encountered"),
                 CODEC.decompress(single(0).header(3, 0, true).bytes()).error());
-        assertEquals(new ErrorDetails(Kind.FORMAT, "raw block extends beyond input"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Raw block extends beyond input"),
                 CODEC.decompress(single(5).header(0, 5, true).bytes()).error());
         assertEquals(new ErrorDetails(Kind.FORMAT, "RLE block missing byte value"),
                 CODEC.decompress(single(5).header(1, 5, true).bytes()).error());
@@ -159,7 +159,7 @@ class ZSTDFrameTests {
     @Test
     void testADeclaredSizeBeyondTheLimitIsRejectedBeforeDecoding() {
         final var frame = new Builder(0x20 | 0xC0, -1, 1L << 40, 8).bytes();
-        assertEquals(new ErrorDetails(Kind.LIMIT, "decompressed size exceeds the limit of " + Limits.DEFAULT
+        assertEquals(new ErrorDetails(Kind.LIMIT, "Decompressed size exceeds the limit of " + Limits.DEFAULT
                 + " bytes"), CODEC.decompress(frame).error());
         // A corrupt declared size does not size the first buffer: it is capped at 10x the input (at least 64KB).
         assertEquals(64 * 1024, Frame.hint(frame));
@@ -181,7 +181,7 @@ class ZSTDFrameTests {
         final var frame = single(200).rle(1, 200, true).bytes();
         final var capped = new ZSTDCodec(ZSTDOptions.defaults().withLimit(1000).withWindow(100));
         // The message names the window, which the output limit (1000 bytes) does not stop.
-        final var message = "frame window of 200 bytes exceeds the largest accepted window of 100 bytes";
+        final var message = "Frame window of 200 bytes exceeds the largest accepted window of 100 bytes";
         assertEquals(new ErrorDetails(Kind.LIMIT, message), capped.decompress(frame).error());
         final var error = assertThrows(CompressionException.class, () -> Streaming.decompress(capped, frame, 1024));
         assertEquals(new ErrorDetails(Kind.LIMIT, message), error.details());

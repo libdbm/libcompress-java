@@ -135,7 +135,7 @@ final class Sequences {
     int execute(final byte[] data, final int offset, final int end, final Literals literals, final byte[] output,
             final int floor, final int position, final int stop, final int limit, final long window) {
         if (offset >= end) {
-            throw Malformed.format("missing Number_of_Sequences");
+            throw Malformed.format("Missing Number_of_Sequences");
         }
         var ip = offset;
         final var first = data[ip++] & 0xFF;
@@ -144,28 +144,28 @@ final class Sequences {
             count = first;
         } else if (first < 255) {
             if (ip >= end) {
-                throw Malformed.format("incomplete sequence count header");
+                throw Malformed.format("Incomplete sequence count header");
             }
             count = ((first - 128) << 8) + (data[ip++] & 0xFF);
         } else {
             if (ip + 2 > end) {
-                throw Malformed.format("incomplete sequence count header");
+                throw Malformed.format("Incomplete sequence count header");
             }
             count = (data[ip] & 0xFF) + ((data[ip + 1] & 0xFF) << 8) + 0x7F00;
             ip += 2;
         }
         if (count == 0) {
             if (ip != end) {
-                throw Malformed.format("bytes after a zero sequence count");
+                throw Malformed.format("Bytes after a zero sequence count");
             }
             return append(literals, literals.start, literals.length, output, position, stop, limit);
         }
         if (ip >= end) {
-            throw Malformed.format("missing sequence compression modes");
+            throw Malformed.format("Missing sequence compression modes");
         }
         final var modes = data[ip++] & 0xFF;
         if ((modes & 0x03) != 0) {
-            throw Malformed.format("sequence compression modes reserved bits set");
+            throw Malformed.format("Sequence compression modes reserved bits set");
         }
         final var lengths = table(data, ip, end, modes >> 6, literalCache, LL_DEFAULT, literalFse, literalRle,
                 LL_BASE, LL_BITS, 35, 9, "literal length");
@@ -218,7 +218,7 @@ final class Sequences {
             }
             default -> {
                 if (cache == null) {
-                    throw Malformed.format("repeat sequence table requested but none cached");
+                    throw Malformed.format("Repeat sequence table requested but none cached");
                 }
                 next = offset;
                 return cache;
@@ -252,7 +252,7 @@ final class Sequences {
                 reader.set(current, consumed, bits);
                 reader.load();
                 if (reader.overflow()) {
-                    throw Malformed.format("bitstream overflow at sequence " + index + " of " + count);
+                    throw Malformed.format("Bitstream overflow at sequence " + index + " of " + count);
                 }
                 bits = reader.bits();
                 consumed = reader.consumed();
@@ -303,7 +303,7 @@ final class Sequences {
             }
             if (run > 0) {
                 if (run > available - literal) {
-                    throw Malformed.format("sequence needs " + run + " literals but only " + (available - literal)
+                    throw Malformed.format("Sequence needs " + run + " literals but only " + (available - literal)
                             + " remain");
                 }
                 op = append(literals, literal, run, output, op, stop, limit);
@@ -323,7 +323,7 @@ final class Sequences {
                     default -> rep0 - 1;
                 };
                 if (chosen == 0) {
-                    throw Malformed.format("repeat offset resolves to 0");
+                    throw Malformed.format("Repeat offset resolves to 0");
                 }
                 if (repeat == 1) {
                     rep1 = rep0;
@@ -341,10 +341,10 @@ final class Sequences {
                 distance = value;
             }
             if (window >= 0 && distance > window) {
-                throw Malformed.format("match offset " + distance + " exceeds window size " + window);
+                throw Malformed.format("Match offset " + distance + " exceeds window size " + window);
             }
             if (distance > op - floor || distance < 0) {
-                throw Malformed.format("match offset " + distance + " exceeds available " + (op - floor));
+                throw Malformed.format("Match offset " + distance + " exceeds available " + (op - floor));
             }
             op = copy(output, op, distance, match, stop, limit);
         }
@@ -363,7 +363,7 @@ final class Sequences {
 
     private static void room(final int op, final int size, final int stop, final int limit) {
         if (size > stop - op) {
-            throw Malformed.format("regenerated block exceeds maximum block size");
+            throw Malformed.format("Regenerated block exceeds maximum block size");
         }
         if (size > limit - op) {
             // The frame reader names the configured limit.

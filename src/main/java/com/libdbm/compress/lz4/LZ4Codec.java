@@ -55,7 +55,7 @@ public final class LZ4Codec implements Codec {
     @Override
     public int bound(final int length) {
         if (length < 0) {
-            throw new IllegalArgumentException("length must not be negative: " + length);
+            throw new IllegalArgumentException("Length must not be negative: " + length);
         }
         return switch (options.format()) {
             case RAW -> Encoder.bound(length);

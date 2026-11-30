@@ -92,7 +92,7 @@ class LZ4RawTests {
         final var block = RAW.compress(data);
         final var limited = new LZ4Codec(RAW.options().withLimit(16));
         final var error = limited.decompress(block).error();
-        assertEquals(new ErrorDetails(Kind.LIMIT, "decompressed size exceeds the limit of 16 bytes"), error);
+        assertEquals(new ErrorDetails(Kind.LIMIT, "Decompressed size exceeds the limit of 16 bytes"), error);
     }
 
     @Test
@@ -100,7 +100,7 @@ class LZ4RawTests {
         final var block = RAW.compress(new byte[0]);
         assertArrayEquals(new byte[] {0}, block);
         assertEquals(0, RAW.decompress(block).value().length);
-        assertEquals(new ErrorDetails(Kind.FORMAT, "empty LZ4 block"), RAW.decompress(new byte[0]).error());
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Empty LZ4 block"), RAW.decompress(new byte[0]).error());
     }
 
     @Test
@@ -130,7 +130,7 @@ class LZ4RawTests {
         assertThrows(IllegalArgumentException.class, () -> defaults.withLevel(10));
         assertThrows(IllegalArgumentException.class, () -> defaults.withBlock(0));
         assertThrows(IllegalArgumentException.class, () -> defaults.withBlock(LZ4Options.MAX_BLOCK + 1));
-        assertThrows(IllegalArgumentException.class, () -> defaults.withLimit(0));
+        assertThrows(IllegalArgumentException.class, () -> defaults.withLimit(-1));
         assertThrows(IllegalArgumentException.class, () -> defaults.withBuffer(0));
         assertThrows(NullPointerException.class, () -> defaults.withFormat(null));
     }
@@ -217,7 +217,7 @@ class LZ4RawTests {
     @Test
     void testAnOffsetBeyondTheOutputIsAFormatError() {
         // One literal 'a', then a match whose offset reaches one byte before the start of the output.
-        assertEquals(new ErrorDetails(Kind.FORMAT, "invalid match offset: 2 exceeds output length 1"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Invalid match offset: 2 exceeds output length 1"),
                 RAW.decompress(new byte[] {0x10, 'a', 2, 0}).error());
         assertEquals(Kind.FORMAT, RAW.decompress(new byte[] {0x10, 'a', 0, 0}).error().kind());
     }

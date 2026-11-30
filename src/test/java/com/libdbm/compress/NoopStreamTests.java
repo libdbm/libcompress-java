@@ -60,7 +60,7 @@ class NoopStreamTests {
         try (var input = new NoopCodec(10).input(new ByteArrayInputStream(DATA))) {
             final var error = assertThrows(CompressionException.class, input::readAllBytes);
             assertEquals(Kind.LIMIT, error.details().kind());
-            assertEquals("decompressed size exceeds the limit of 10 bytes", error.details().message());
+            assertEquals("Decompressed size exceeds the limit of 10 bytes", error.details().message());
         }
     }
 

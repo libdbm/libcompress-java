@@ -21,13 +21,13 @@ public record BrotliOptions(int level, int window, long limit, long buffer) {
      *
      * @param level the encoder's effort, 1-11
      * @param window the encoder's window bits, 10-24
-     * @param limit the decode limit, positive
+     * @param limit the decode limit, not negative (0 decodes only empty output)
      * @param buffer the stream reader's buffer limit, positive
      */
     public BrotliOptions {
         Checks.range(level, 1, 11, "level");
         Checks.range(window, 10, 24, "window");
-        Checks.positive(limit, "limit");
+        Checks.natural(limit, "limit");
         Checks.positive(buffer, "buffer");
     }
 

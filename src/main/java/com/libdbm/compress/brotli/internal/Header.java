@@ -53,7 +53,7 @@ record Header(Type type, boolean last, int length) {
         }
         final var low = reader.bits(3);
         if (low == 1) {
-            throw new Malformed(Kind.UNSUPPORTED, "large-window Brotli streams are not supported");
+            throw new Malformed(Kind.UNSUPPORTED, "Large-window Brotli streams are not supported");
         }
         return low == 0 ? 17 : 8 + low;
     }
@@ -73,7 +73,7 @@ record Header(Type type, boolean last, int length) {
         final var nibbles = reader.bits(2);
         if (nibbles == 3) {
             if (reader.bit() != 0) {
-                throw Malformed.format("reserved metadata bit is set");
+                throw Malformed.format("Reserved metadata bit is set");
             }
             final var count = reader.bits(2);
             var length = 0;
@@ -114,7 +114,7 @@ record Header(Type type, boolean last, int length) {
      */
     static void pad(final BitReader reader) {
         if (reader.align() != 0) {
-            throw Malformed.format("non-zero padding bits");
+            throw Malformed.format("Non-zero padding bits");
         }
     }
 }

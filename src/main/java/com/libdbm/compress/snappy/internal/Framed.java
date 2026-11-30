@@ -60,7 +60,7 @@ public final class Framed {
         final var chunks = Math.max(1, (length + (long) chunk - 1) / chunk);
         final var bound = IDENTIFIER.length + (long) length + length / 60 + chunks * (8 + 26);
         if (bound > Blocks.MAX) {
-            throw new IllegalArgumentException("input too large for one framed Snappy array: " + length);
+            throw new IllegalArgumentException("Input too large for one framed Snappy array: " + length);
         }
         return (int) bound;
     }
@@ -109,22 +109,22 @@ public final class Framed {
         switch (type) {
             case 0xFF -> {
                 if (length != 6) {
-                    throw Malformed.format("invalid stream identifier length: " + length);
+                    throw Malformed.format("Invalid stream identifier length: " + length);
                 }
             }
             case 0x00 -> {
                 if (length > BODY) {
-                    throw Malformed.format("compressed chunk size " + length + " exceeds maximum " + BODY);
+                    throw Malformed.format("Compressed chunk size " + length + " exceeds maximum " + BODY);
                 }
             }
             case 0x01 -> {
                 if (length - 4 > CHUNK) {
-                    throw Malformed.format("uncompressed chunk size " + (length - 4) + " exceeds maximum " + CHUNK);
+                    throw Malformed.format("Uncompressed chunk size " + (length - 4) + " exceeds maximum " + CHUNK);
                 }
             }
             default -> {
                 if (type >= 0x02 && type <= 0x7F) {
-                    throw Malformed.format("unsupported unskippable chunk type: 0x" + Integer.toHexString(type)
+                    throw Malformed.format("Unsupported unskippable chunk type: 0x" + Integer.toHexString(type)
                             + " at offset " + at);
                 }
             }
@@ -162,18 +162,18 @@ public final class Framed {
             case 0xFF -> {
                 for (var i = 0; i < 6; i++) {
                     if (input[offset + i] != IDENTIFIER[4 + i]) {
-                        throw Malformed.format("invalid stream identifier content");
+                        throw Malformed.format("Invalid stream identifier content");
                     }
                 }
                 return -1;
             }
             case 0x00 -> {
                 if (length < 4) {
-                    throw Malformed.format("compressed chunk too small for checksum");
+                    throw Malformed.format("Compressed chunk too small for checksum");
                 }
                 final var declared = Varint.value(Varint.read(input, offset + 4, offset + length, 5));
                 if (declared > CHUNK) {
-                    throw Malformed.format("compressed chunk decodes to more than " + CHUNK + " bytes");
+                    throw Malformed.format("Compressed chunk decodes to more than " + CHUNK + " bytes");
                 }
                 // The declared length is within the chunk's 64KB, so a LIMIT failure is the configured cap.
                 final var count = Decoder.block(input, offset + 4, offset + length, output, position,
@@ -183,7 +183,7 @@ public final class Framed {
             }
             case 0x01 -> {
                 if (length < 4) {
-                    throw Malformed.format("uncompressed chunk too small for checksum");
+                    throw Malformed.format("Uncompressed chunk too small for checksum");
                 }
                 final var size = length - 4;
                 if (size > room) {
@@ -204,7 +204,7 @@ public final class Framed {
             final int length, final String kind) {
         final var actual = checksum(crc, data, offset, length);
         if (expected != actual) {
-            throw Malformed.format("checksum mismatch for " + kind + " chunk: expected 0x"
+            throw Malformed.format("Checksum mismatch for " + kind + " chunk: expected 0x"
                     + Integer.toHexString(expected) + ", got 0x" + Integer.toHexString(actual));
         }
     }
@@ -263,7 +263,7 @@ public final class Framed {
         protected int decode(final byte[] input, final int offset, final int length, final byte[] output,
                 final int position, final int capacity) {
             if (length == 0) {
-                throw Malformed.format("cannot decompress empty stream");
+                throw Malformed.format("Cannot decompress empty stream");
             }
             final var end = offset + length;
             final var limit = position + capacity;
@@ -272,16 +272,16 @@ public final class Framed {
             var op = position;
             while (ip < end) {
                 if (end - ip < 4) {
-                    throw Malformed.format("incomplete chunk header at offset " + (ip - offset));
+                    throw Malformed.format("Incomplete chunk header at offset " + (ip - offset));
                 }
                 final var type = input[ip] & 0xFF;
                 final var size = (int) INT.get(input, ip) >>> 8;
                 if (size > end - ip - 4) {
-                    throw Malformed.format("chunk length " + size + " at offset " + (ip - offset)
+                    throw Malformed.format("Chunk length " + size + " at offset " + (ip - offset)
                             + " exceeds data bounds");
                 }
                 if (!seen && type != 0xFF) {
-                    throw Malformed.format("chunk type 0x" + Integer.toHexString(type) + " at offset "
+                    throw Malformed.format("Chunk type 0x" + Integer.toHexString(type) + " at offset "
                             + (ip - offset) + " before stream identifier");
                 }
                 final int count;

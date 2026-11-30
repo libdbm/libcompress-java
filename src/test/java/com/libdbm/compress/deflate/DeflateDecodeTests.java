@@ -6,8 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
+import java.util.zip.Inflater;
 import org.junit.jupiter.api.Test;
 import com.libdbm.compress.ErrorDetails;
 import com.libdbm.compress.Kind;
@@ -169,21 +172,92 @@ class DeflateDecodeTests {
     }
 
     @Test
-    void testBytesAfterTheFinalBlockAreRejected() {
+    void testBytesAfterTheFinalBlockAreIgnored() {
         final var compressed = zlib("trailing".getBytes(), 6);
-        final var padded = Arrays.copyOf(compressed, compressed.length + 2);
-        assertEquals(new ErrorDetails(Kind.FORMAT, "2 bytes after the final DEFLATE block"),
-                CODEC.decompress(padded).error());
+        final var padded = Arrays.copyOf(compressed, compressed.length + 3);
+        assertArrayEquals("trailing".getBytes(), CODEC.decompress(padded).value());
+        assertArrayEquals("trailing".getBytes(), CODEC.decompress(padded, 8).value());
+    }
+
+    /** What {@link Inflater} yields for {@code input}, a raw DEFLATE stream that may be truncated. */
+    static byte[] inflate(final byte[] input) throws DataFormatException {
+        final var inflater = new Inflater(true);
+        inflater.setInput(input);
+        final var output = new ByteArrayOutputStream();
+        final var buffer = new byte[65536];
+        while (!inflater.finished() && !inflater.needsInput()) {
+            output.write(buffer, 0, inflater.inflate(buffer));
+        }
+        inflater.end();
+        return output.toByteArray();
+    }
+
+    @Test
+    void testAPartialCodecYieldsWhatATruncatedStreamHolds() throws DataFormatException {
+        final var codec = new DeflateCodec(DeflateOptions.defaults().withPartial(true));
+        final var text = new byte[3000];
+        final var phrase = "deflate edge cases ".getBytes();
+        for (var i = 0; i < text.length; i++) {
+            text[i] = phrase[i % phrase.length];
+        }
+        for (final var level : new int[] {0, 1, 6}) {
+            final var compressed = zlib(text, level);
+            assertArrayEquals(text, codec.decompress(compressed).value());
+            for (var length = 0; length < compressed.length; length++) {
+                final var prefix = Arrays.copyOf(compressed, length);
+                assertArrayEquals(inflate(prefix), codec.decompress(prefix).value(),
+                        "level " + level + ", prefix of " + length);
+            }
+        }
+    }
+
+    @Test
+    void testAPartialCodecYieldsWhatATruncatedDynamicBlockHolds() throws DataFormatException {
+        final var codec = new DeflateCodec(DeflateOptions.defaults().withPartial(true));
+        // A dynamic block cut inside a length code: the zero padding selects a length whose distance is invalid.
+        final var cut = HexFormat.of().parseHex(
+                "0de00104000000802000000000000000000000000018000000000000000000000000000000000000003855");
+        assertArrayEquals("aaaa".getBytes(), inflate(cut));
+        assertArrayEquals("aaaa".getBytes(), codec.decompress(cut).value());
+        final var text = Arrays.copyOf(Corpus.read("canterbury/alice29.txt"), 4000);
+        for (final var level : new int[] {1, 6, 9}) {
+            final var compressed = zlib(text, level);
+            for (var length = 0; length < compressed.length; length++) {
+                final var prefix = Arrays.copyOf(compressed, length);
+                assertArrayEquals(inflate(prefix), codec.decompress(prefix).value(),
+                        "level " + level + ", prefix of " + length);
+            }
+        }
+    }
+
+    @Test
+    void testAnUnassignedCodeWithAllItsBitsIsCorruptNotTruncated() {
+        // A fixed block: 'a', 'a', length 3, then distance code 30, which is unassigned, as the last 5 bits.
+        final var input = new Bits().write(1, 1).write(1, 2).code(0x91, 8).code(0x91, 8).code(1, 7).code(30, 5)
+                .bytes();
+        final var strict = CODEC.decompress(input).error();
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Invalid Huffman code"), strict);
+        assertEquals(strict, new DeflateCodec(DeflateOptions.defaults().withPartial(true)).decompress(input).error());
+    }
+
+    @Test
+    void testAPartialCodecYieldsWhatATruncatedStoredBlockHolds() {
+        final var input = new byte[] {1, 100, 0, (byte) ~100, (byte) 0xFF, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+        final var codec = new DeflateCodec(DeflateOptions.defaults().withPartial(true));
+        assertArrayEquals(new byte[] {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, codec.decompress(input).value());
+        assertEquals(Kind.FORMAT, codec.decompress(input, 100).error().kind());
+        assertEquals(Kind.LIMIT, new DeflateCodec(DeflateOptions.defaults().withPartial(true).withLimit(5))
+                .decompress(input).error().kind());
     }
 
     @Test
     void testStructuralErrorsAreFormatErrors() {
         assertEquals(Kind.FORMAT, CODEC.decompress(new byte[0]).error().kind());
         // BTYPE=11 is reserved.
-        assertEquals(new ErrorDetails(Kind.FORMAT, "invalid block type: 3"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Invalid block type: 3"),
                 CODEC.decompress(new Bits().write(1, 1).write(3, 2).bytes()).error());
         // A stored block whose length and its complement disagree.
-        assertEquals(new ErrorDetails(Kind.FORMAT, "stored block length mismatch"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Stored block length mismatch"),
                 CODEC.decompress(new Bits().write(1, 1).write(0, 2).align().write(5, 16).write(5, 16).bytes())
                         .error());
         // A dynamic block whose code-length code is over-subscribed: all 19 lengths of 1 bit.
@@ -191,7 +265,7 @@ class DeflateDecodeTests {
         for (var i = 0; i < 19; i++) {
             over.write(1, 3);
         }
-        assertEquals(new ErrorDetails(Kind.FORMAT, "over-subscribed Huffman code"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Over-subscribed Huffman code"),
                 CODEC.decompress(over.bytes()).error());
     }
 
@@ -206,18 +280,18 @@ class DeflateDecodeTests {
         // RFC 1951 allows 257 to 286 literal and length codes; zlib also rejects distance counts 31 and 32.
         for (final var pair : new int[][] {{30, 0}, {31, 0}, {0, 30}, {0, 31}}) {
             final var error = CODEC.decompress(counts(pair[0], pair[1])).error();
-            assertEquals(new ErrorDetails(Kind.FORMAT, "too many length or distance symbols"), error,
+            assertEquals(new ErrorDetails(Kind.FORMAT, "Too many length or distance symbols"), error,
                     Arrays.toString(pair));
         }
         // 286 and 30 are allowed: the block is only truncated.
         assertEquals(Kind.FORMAT, CODEC.decompress(counts(29, 29)).error().kind());
-        assertFalse(CODEC.decompress(counts(29, 29)).error().message().contains("too many"));
+        assertFalse(CODEC.decompress(counts(29, 29)).error().message().contains("Too many"));
     }
 
     @Test
     void testATruncatedStoredBlockIsAFormatErrorAtAnySize() {
         final var input = new byte[] {1, 100, 0, (byte) ~100, (byte) 0xFF, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-        assertEquals(new ErrorDetails(Kind.FORMAT, "stored block extends past end of input"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Stored block extends past end of input"),
                 CODEC.decompress(input, 5).error());
     }
 
@@ -257,6 +331,7 @@ class DeflateDecodeTests {
     @Test
     void testOptionsAndName() {
         assertEquals("DEFLATE", CODEC.name());
+        assertEquals(new DeflateOptions(6, Limits.DEFAULT, false), DeflateOptions.defaults());
         assertEquals(new DeflateOptions(6, Limits.DEFAULT), DeflateOptions.defaults());
         assertFalse(isValid(0));
         assertFalse(isValid(10));

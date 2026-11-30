@@ -250,7 +250,7 @@ class GZIPStreamTests {
             final var member = join(new byte[] {0x1F, (byte) 0x8B, 8, 0, 0, 0, 0, 0, 0, 3},
                     DeflateDecodeTests.counts(pair[0], pair[1]), new byte[8]);
             final var error = assertThrows(CompressionException.class, () -> Streaming.decompress(CODEC, member, 7));
-            assertEquals("format: too many length or distance symbols", error.getMessage(), Arrays.toString(pair));
+            assertEquals("format: Too many length or distance symbols", error.getMessage(), Arrays.toString(pair));
         }
     }
 
@@ -260,7 +260,7 @@ class GZIPStreamTests {
         final var limited = new GZIPCodec(GZIPOptions.defaults().withLimit(400_000));
         final var error = assertThrows(CompressionException.class,
                 () -> Streaming.decompress(limited, join(member, member), 1 << 16));
-        assertEquals("limit: decompressed size exceeds the limit of 400000 bytes", error.getMessage());
+        assertEquals("limit: Decompressed size exceeds the limit of 400000 bytes", error.getMessage());
     }
 
     @Test
@@ -441,6 +441,6 @@ class GZIPStreamTests {
         final var codec = new GZIPCodec(GZIPOptions.defaults().withLimit(Limits.UNLIMITED).withVerified(true));
         final var error = assertThrows(CompressionException.class,
                 () -> Streaming.decompress(codec, member.toByteArray(), 1 << 20));
-        assertEquals("limit: decompressed size exceeds the largest array of 2147483639 bytes", error.getMessage());
+        assertEquals("limit: Decompressed size exceeds the largest array of 2147483639 bytes", error.getMessage());
     }
 }

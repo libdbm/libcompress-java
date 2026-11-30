@@ -45,7 +45,7 @@ final class Literals {
      */
     int decode(final byte[] data, final int offset, final int end) {
         if (offset >= end) {
-            throw Malformed.format("invalid literals section");
+            throw Malformed.format("Invalid literals section");
         }
         final var header = data[offset] & 0xFF;
         final var type = header & 0x03;
@@ -60,14 +60,14 @@ final class Literals {
                 }
                 case 1 -> {
                     if (offset + 1 >= end) {
-                        throw Malformed.format("literals header exceeds block boundary");
+                        throw Malformed.format("Literals header exceeds block boundary");
                     }
                     size = ((header >> 4) & 0x0F) | (data[offset + 1] & 0xFF) << 4;
                     skip = 2;
                 }
                 default -> {
                     if (offset + 2 >= end) {
-                        throw Malformed.format("literals header exceeds block boundary");
+                        throw Malformed.format("Literals header exceeds block boundary");
                     }
                     size = (((header >> 4) & 0x0F) | (data[offset + 1] & 0xFF) << 4 | (data[offset + 2] & 0xFF) << 12)
                             & 0xFFFFF;
@@ -78,7 +78,7 @@ final class Literals {
             final var at = offset + skip;
             if (type == 0) {
                 if (size > end - at) {
-                    throw Malformed.format("raw literals extend beyond block boundary");
+                    throw Malformed.format("Raw literals extend beyond block boundary");
                 }
                 bytes = data;
                 start = at;
@@ -120,7 +120,7 @@ final class Literals {
             }
         }
         if (offset + skip > end) {
-            throw Malformed.format("literals header extends beyond block boundary");
+            throw Malformed.format("Literals header extends beyond block boundary");
         }
         var value = 0L;
         for (var i = 0; i < skip; i++) {
@@ -136,13 +136,13 @@ final class Literals {
         final var payload = offset + skip;
         final var stop = payload + compressed;
         if (stop > end) {
-            throw Malformed.format("compressed literals extend beyond block boundary");
+            throw Malformed.format("Compressed literals extend beyond block boundary");
         }
         bytes = buffer;
         start = 0;
         length = size;
         if (type == 3 && !tree) {
-            throw Malformed.format("treeless Huffman mode requires previous tree");
+            throw Malformed.format("Treeless Huffman mode requires previous tree");
         }
         if (size == 0) {
             return stop;
@@ -162,14 +162,14 @@ final class Literals {
 
     private static void check(final int size) {
         if (size > Frame.MAX_BLOCK) {
-            throw Malformed.format("literals size " + size + " exceeds maximum block size " + Frame.MAX_BLOCK);
+            throw Malformed.format("Literals size " + size + " exceeds maximum block size " + Frame.MAX_BLOCK);
         }
     }
 
     /** Reads the Huffman tree description at {@code data[offset]} and builds the table; returns the offset after it. */
     private int weights(final byte[] data, final int offset, final int limit) {
         if (offset >= limit) {
-            throw Malformed.format("missing Huffman weights header");
+            throw Malformed.format("Missing Huffman weights header");
         }
         final var header = data[offset] & 0xFF;
         final var at = offset + 1;
@@ -184,7 +184,7 @@ final class Literals {
         final var count = header - 127;
         final var bytes = (count + 1) / 2;
         if (at + bytes > limit) {
-            throw Malformed.format("not enough data for Huffman weights");
+            throw Malformed.format("Not enough data for Huffman weights");
         }
         for (var i = 0; i < count; i += 2) {
             final var value = data[at + i / 2] & 0xFF;

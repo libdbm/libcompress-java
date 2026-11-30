@@ -172,7 +172,7 @@ public final class Streams {
         public int read(final byte[] bytes, final int offset, final int count) throws IOException {
             Objects.checkFromIndexSize(offset, count, bytes.length);
             if (closed) {
-                throw new IOException("stream closed");
+                throw new IOException("Stream closed");
             }
             if (count == 0) {
                 return 0;
@@ -322,13 +322,13 @@ public final class Streams {
         /** Reads the next header byte into {@link #fields} and returns it, failing past {@code buffer} bytes. */
         private int take() throws IOException {
             if (taken >= Math.min(buffer, Blocks.MAX)) {
-                throw new Malformed(Kind.LIMIT, "buffered compressed input exceeds the limit of " + buffer + " bytes");
+                throw new Malformed(Kind.LIMIT, "Buffered compressed input exceeds the limit of " + buffer + " bytes");
             }
             final int value;
             try {
                 value = flow.octet();
             } catch (final Malformed truncated) {
-                throw Malformed.format("truncated GZIP header");
+                throw Malformed.format("Truncated GZIP header");
             }
             if (taken == fields.length) {
                 fields = Arrays.copyOf(fields, (int) Math.min(fields.length * 2L, Blocks.MAX));

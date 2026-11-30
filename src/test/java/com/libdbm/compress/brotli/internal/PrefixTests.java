@@ -91,13 +91,13 @@ class PrefixTests {
 
     @Test
     void testRejectsADuplicateSimpleCodeSymbol() {
-        assertEquals("simple prefix code has a duplicate symbol",
+        assertEquals("Simple prefix code has a duplicate symbol",
                 assertThrows(Malformed.class, () -> Prefix.read(simple(256, 4, 9, 4).reader(), 256)).getMessage());
     }
 
     @Test
     void testRejectsASimpleCodeSymbolOutsideTheAlphabet() {
-        assertEquals("simple prefix code symbol 30 is outside the alphabet",
+        assertEquals("Simple prefix code symbol 30 is outside the alphabet",
                 assertThrows(Malformed.class, () -> Prefix.read(simple(26, 3, 30).reader(), 26)).getMessage());
     }
 
@@ -179,7 +179,7 @@ class PrefixTests {
         lengthLengths[17] = 1;
         final var writer = new Handmade.Bits();
         Handmade.complex(writer, lengthLengths, pairs(1, 0, 17, 7, 17, 7), 0);
-        assertEquals("code length repeat runs past the alphabet",
+        assertEquals("Code length repeat runs past the alphabet",
                 assertThrows(Malformed.class, () -> complex(writer, 26)).getMessage());
     }
 
@@ -207,7 +207,7 @@ class PrefixTests {
         lengthLengths[2] = 2;
         final var writer = new Handmade.Bits();
         Handmade.complex(writer, lengthLengths, pairs(1, 0), 0);
-        assertEquals("code-length code is not complete",
+        assertEquals("Code-length code is not complete",
                 assertThrows(Malformed.class, () -> Prefix.read(writer.reader(), 256)).getMessage());
     }
 
@@ -291,7 +291,7 @@ class PrefixTests {
         Handmade.simple(writer, 5, 0, 3);
         Handmade.symbols(writer, Handmade.shape(5, 0, 3), 0, 3);
         writer.put(0, 3);
-        assertEquals("context map run is too long",
+        assertEquals("Context map run is too long",
                 assertThrows(Malformed.class, () -> State.map(writer.reader(), 8, 2)).getMessage());
     }
 }

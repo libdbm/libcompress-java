@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import com.libdbm.compress.brotli.BrotliCodec;
@@ -87,6 +89,27 @@ class CodecsTests {
     @Test
     void testCreateWithAnInvalidLimitFailsFast() {
         assertThrows(IllegalArgumentException.class, () -> Codecs.create(CodecType.NOOP, -1));
+    }
+
+    @Test
+    void testALimitOfZeroDecodesOnlyEmptyOutput() throws IOException {
+        final var data = new byte[] {1, 2, 3, 4, 5, 6, 7, 8};
+        for (final var type : CodecType.values()) {
+            final var codec = Codecs.create(type, 0);
+            final var empty = Codecs.create(type).compress(new byte[0]);
+            final var full = Codecs.create(type).compress(data);
+            assertEquals(0, codec.decompress(empty).value().length, type.name());
+            assertEquals(0, codec.decompress(empty, 0).value().length, type.name());
+            assertEquals(Kind.LIMIT, codec.decompress(full).error().kind(), type.name());
+            if (codec.streaming()) {
+                try (var input = codec.input(new ByteArrayInputStream(empty))) {
+                    assertEquals(-1, input.read(), type.name());
+                }
+                try (var input = codec.input(new ByteArrayInputStream(full))) {
+                    assertThrows(CompressionException.class, input::readAllBytes, type.name());
+                }
+            }
+        }
     }
 
     @Test

@@ -117,7 +117,7 @@ public final class Streams {
                 final var type = input[cursor] & 0xFF;
                 final var size = (int) INT.get(input, cursor) >>> 8;
                 if (!seen && type != 0xFF) {
-                    throw Malformed.format("chunk type 0x" + Integer.toHexString(type) + " at offset " + offset
+                    throw Malformed.format("Chunk type 0x" + Integer.toHexString(type) + " at offset " + offset
                             + " before stream identifier");
                 }
                 Framed.header(type, size, offset);
@@ -154,7 +154,7 @@ public final class Streams {
             }
             // A chunk before the identifier already failed, so a complete stream has seen one.
             if (end && (cursor < length || skipping > 0)) {
-                throw Malformed.format("incomplete Snappy chunk at end of stream");
+                throw Malformed.format("Incomplete Snappy chunk at end of stream");
             }
         }
     }

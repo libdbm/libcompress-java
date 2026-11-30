@@ -73,10 +73,36 @@ class LZ4HadoopTests {
     }
 
     @Test
-    void testBareBlockPagesAreRejectedAsHadoopFraming() {
-        for (final var page : Pages.read(Corpus.fixture("parquet/non_hadoop_lz4_compressed.parquet"))) {
-            assertFalse(HADOOP.decompress(page.data(), page.size()).ok());
+    void testBareBlockPagesDecodeAsOneRawBlock() {
+        // Older parquet-cpp wrote Parquet's LZ4 codec as one raw block, with no Hadoop framing.
+        final var pages = Pages.read(Corpus.fixture("parquet/non_hadoop_lz4_compressed.parquet"));
+        assertFalse(pages.isEmpty());
+        for (final var page : pages) {
+            final var expected = RAW.decompress(page.data(), page.size()).value();
+            assertArrayEquals(expected, HADOOP.decompress(page.data(), page.size()).value());
+            assertArrayEquals(expected, HADOOP.decompress(page.data()).value());
         }
+    }
+
+    @Test
+    void testInputThatIsNeitherFramingKeepsTheHadoopError() {
+        final var data = frame(List.of(List.of(Corpus.read("canterbury/fields.c"))));
+        final var truncated = Arrays.copyOf(data, data.length - 1);
+        assertEquals(Kind.FORMAT, RAW.decompress(truncated).error().kind());
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Hadoop LZ4 chunk extends past the input"),
+                HADOOP.decompress(truncated).error());
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Hadoop LZ4 chunk extends past the input"),
+                HADOOP.decompress(truncated, Corpus.read("canterbury/fields.c").length).error());
+    }
+
+    @Test
+    void testAHugeLengthWhoseChunkDoesNotFitIsAFormatError() {
+        // Read as Hadoop framing, these bytes declare 2GB in a chunk longer than the input; as a raw block, they are
+        // invalid too. Neither is a limit a larger buffer could pass.
+        final var data = new byte[] {0x7F, 0, 0, 0, 0, 0, 0x10, 0, 1, 2, 3, 4};
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Hadoop LZ4 chunk extends past the input"),
+                HADOOP.decompress(data).error());
+        assertEquals(Kind.FORMAT, RAW.decompress(data).error().kind());
     }
 
     @Test
@@ -115,8 +141,8 @@ class LZ4HadoopTests {
 
     @Test
     void testFramingErrorsAreFormatErrors() {
-        assertEquals(new ErrorDetails(Kind.FORMAT, "empty LZ4 input"), HADOOP.decompress(new byte[0]).error());
-        assertEquals(new ErrorDetails(Kind.FORMAT, "truncated Hadoop LZ4 length"),
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Empty LZ4 input"), HADOOP.decompress(new byte[0]).error());
+        assertEquals(new ErrorDetails(Kind.FORMAT, "Truncated Hadoop LZ4 length"),
                 HADOOP.decompress(new byte[] {0, 0, 0}).error());
         final var data = frame(List.of(List.of(Corpus.read("canterbury/fields.c"))));
         assertEquals(new ErrorDetails(Kind.FORMAT, "Hadoop LZ4 chunk extends past the input"),
@@ -127,7 +153,7 @@ class LZ4HadoopTests {
     void testABlockBeyondTheLimitIsALimit() {
         final var data = HADOOP.compress(Corpus.read("canterbury/fields.c"));
         final var limited = new LZ4Codec(HADOOP.options().withLimit(100));
-        assertEquals(new ErrorDetails(Kind.LIMIT, "decompressed size exceeds the limit of 100 bytes"),
+        assertEquals(new ErrorDetails(Kind.LIMIT, "Decompressed size exceeds the limit of 100 bytes"),
                 limited.decompress(data).error());
         // A truncated 4-byte block claiming 256MB fails immediately as FORMAT without growing buffers.
         final var spoofed = ByteBuffer.allocate(4).putInt((int) Limits.DEFAULT).array();

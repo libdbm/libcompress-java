@@ -62,7 +62,7 @@ public final class BrotliCodec implements Codec {
     @Override
     public int bound(final int length) {
         if (length < 0) {
-            throw new IllegalArgumentException("length must not be negative: " + length);
+            throw new IllegalArgumentException("Length must not be negative: " + length);
         }
         return Encoder.bound(length);
     }

@@ -1,6 +1,7 @@
-package com.libdbm.compress.internal;
+package com.libdbm.compress.hash;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import io.airlift.compress.v3.xxhash.XxHash32JavaHasher;
@@ -70,5 +71,14 @@ class XXH32Tests {
         assertEquals(XXH32.hash(data, 0, 37, 0), hasher.digest());
         hasher.update(data, 37, 63);
         assertEquals(XXH32.hash(data, 0, 100, 0), hasher.digest());
+    }
+
+    @Test
+    void testARangeOutsideTheArrayIsAnError() {
+        final var data = new byte[8];
+        assertThrows(IndexOutOfBoundsException.class, () -> XXH32.hash(data, 4, -3, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> XXH32.hash(data, 6, 5, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> new XXH32(0).update(data, 4, -3));
+        assertThrows(IndexOutOfBoundsException.class, () -> new XXH32(0).update(data, -1, 2));
     }
 }

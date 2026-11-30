@@ -23,13 +23,13 @@ public record SnappyOptions(SnappyFormat format, int chunk, long limit, long buf
      *
      * @param format the container
      * @param chunk the framed chunk size, 1 to {@link #MAX_CHUNK}
-     * @param limit the decode limit, positive
+     * @param limit the decode limit, not negative (0 decodes only empty output)
      * @param buffer the stream buffer limit, positive
      */
     public SnappyOptions {
         Objects.requireNonNull(format, "format");
         Checks.range(chunk, 1, MAX_CHUNK, "chunk");
-        Checks.positive(limit, "limit");
+        Checks.natural(limit, "limit");
         Checks.positive(buffer, "buffer");
     }
 

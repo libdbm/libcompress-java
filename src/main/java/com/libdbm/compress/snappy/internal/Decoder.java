@@ -88,13 +88,13 @@ public final class Decoder extends BlockDecompressor {
     static int block(final byte[] input, final int offset, final int end, final byte[] output, final int position,
             final int capacity, final long ceiling) {
         if (end == offset) {
-            throw Malformed.format("cannot decompress empty input");
+            throw Malformed.format("Cannot decompress empty input");
         }
         final long packed;
         try {
             packed = Varint.read(input, offset, end, 5);
         } catch (final Malformed error) {
-            throw Malformed.format("invalid Snappy length prefix: " + error.getMessage());
+            throw Malformed.format("Invalid Snappy length prefix. " + error.getMessage());
         }
         final var declared = Varint.value(packed);
         var ip = offset + Varint.size(packed);
@@ -107,7 +107,7 @@ public final class Decoder extends BlockDecompressor {
         // Reject a declared length the body cannot produce before checking caller capacity or growing buffers.
         final var expansion = (end - ip) * 64L / 3;
         if (declared > expansion) {
-            throw Malformed.format("declared length " + declared + " exceeds the maximum expansion (" + expansion
+            throw Malformed.format("Declared length " + declared + " exceeds the maximum expansion (" + expansion
                     + ") of " + (end - ip) + " bytes");
         }
         if (declared > capacity) {
@@ -137,7 +137,7 @@ public final class Decoder extends BlockDecompressor {
                     if (literal >= 60) {
                         final var bytes = literal - 59;
                         if (ip + bytes > end) {
-                            throw Malformed.format("truncated literal length at offset " + ip);
+                            throw Malformed.format("Truncated literal length at offset " + ip);
                         }
                         literal = 0;
                         for (var i = 0; i < bytes; i++) {
@@ -147,10 +147,10 @@ public final class Decoder extends BlockDecompressor {
                     }
                     final var count = Integer.toUnsignedLong(literal) + 1;
                     if (count > end - ip) {
-                        throw Malformed.format("literal extends past end of input");
+                        throw Malformed.format("Literal extends past end of input");
                     }
                     if (count > limit - op) {
-                        throw Malformed.format("literal write exceeds output buffer");
+                        throw Malformed.format("Literal write exceeds output buffer");
                     }
                     final var run = (int) count;
                     if (run <= 64 && limit - op - run >= 8 && end - ip - run >= 8) {
@@ -168,7 +168,7 @@ public final class Decoder extends BlockDecompressor {
                 }
                 case 1 -> {
                     if (ip + 2 > end) {
-                        throw Malformed.format("truncated copy tag at offset " + ip);
+                        throw Malformed.format("Truncated copy tag at offset " + ip);
                     }
                     length = 4 + ((tag >> 2) & 7);
                     distance = ((tag & 0xE0) << 3) | (input[ip + 1] & 0xFF);
@@ -176,7 +176,7 @@ public final class Decoder extends BlockDecompressor {
                 }
                 case 2 -> {
                     if (ip + 3 > end) {
-                        throw Malformed.format("truncated copy tag at offset " + ip);
+                        throw Malformed.format("Truncated copy tag at offset " + ip);
                     }
                     length = (tag >> 2) + 1;
                     distance = (input[ip + 1] & 0xFF) | (input[ip + 2] & 0xFF) << 8;
@@ -184,7 +184,7 @@ public final class Decoder extends BlockDecompressor {
                 }
                 default -> {
                     if (ip + 5 > end) {
-                        throw Malformed.format("truncated copy tag at offset " + ip);
+                        throw Malformed.format("Truncated copy tag at offset " + ip);
                     }
                     length = (tag >> 2) + 1;
                     final var wide = Integer.toUnsignedLong((int) INT.get(input, ip + 1));
@@ -193,10 +193,10 @@ public final class Decoder extends BlockDecompressor {
                 }
             }
             if (distance == 0 || distance > op - position) {
-                throw Malformed.format("invalid offset: " + distance + " at position " + (op - position));
+                throw Malformed.format("Invalid offset: " + distance + " at position " + (op - position));
             }
             if (length > limit - op) {
-                throw Malformed.format("copy write exceeds output buffer");
+                throw Malformed.format("Copy write exceeds output buffer");
             }
             final var from = op - distance;
             if (distance >= 8 && limit - op - length >= 8) {
@@ -227,7 +227,7 @@ public final class Decoder extends BlockDecompressor {
             op += length;
         }
         if (op != limit) {
-            throw Malformed.format("decompressed size mismatch: expected " + size + ", got " + (op - position));
+            throw Malformed.format("Decompressed size mismatch: expected " + size + ", got " + (op - position));
         }
         return size;
     }
@@ -281,7 +281,7 @@ public final class Decoder extends BlockDecompressor {
                 }
             }
             if (distance == 0 || distance > op - position) {
-                throw Malformed.format("invalid offset: " + distance + " at position " + (op - position));
+                throw Malformed.format("Invalid offset: " + distance + " at position " + (op - position));
             }
             final var from = op - distance;
             final var stop = op + length;

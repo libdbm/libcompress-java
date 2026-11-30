@@ -30,11 +30,11 @@ final class BitReader {
      */
     void reset(final byte[] data, final int start, final int end) {
         if (end <= start) {
-            throw Malformed.format("empty bitstream");
+            throw Malformed.format("Empty bitstream");
         }
         final var last = data[end - 1] & 0xFF;
         if (last == 0) {
-            throw Malformed.format("bitstream sentinel bit not found");
+            throw Malformed.format("Bitstream sentinel bit not found");
         }
         this.data = data;
         this.start = start;
@@ -148,7 +148,7 @@ final class BitReader {
     void finish() {
         load();
         if (overflow || current != start || consumed != 64) {
-            throw Malformed.format("bitstream not fully consumed");
+            throw Malformed.format("Bitstream not fully consumed");
         }
     }
 

@@ -132,7 +132,7 @@ class ZSTDStreamTests {
         final var limited = new ZSTDCodec(ZSTDOptions.defaults().withLimit(400_000));
         final var error = assertThrows(CompressionException.class,
                 () -> Streaming.decompress(limited, join(frame, frame), 1 << 16));
-        assertEquals("limit: decompressed size exceeds the limit of 400000 bytes", error.getMessage());
+        assertEquals("limit: Decompressed size exceeds the limit of 400000 bytes", error.getMessage());
         assertEquals(Kind.FORMAT, assertThrows(CompressionException.class,
                 () -> Streaming.decompress(CODEC, Arrays.copyOf(frame, frame.length - 1), 1)).details().kind());
         assertEquals(Kind.FORMAT, assertThrows(CompressionException.class,
@@ -238,10 +238,10 @@ class ZSTDStreamTests {
         final var codec = new ZSTDCodec(ZSTDOptions.defaults().withLimit(Limits.UNLIMITED).withVerified(true));
         final var error = assertThrows(CompressionException.class,
                 () -> Streaming.decompress(codec, frame.toByteArray(), 1 << 20));
-        assertEquals("limit: decompressed size exceeds the largest array of 2147483639 bytes", error.getMessage());
+        assertEquals("limit: Decompressed size exceeds the largest array of 2147483639 bytes", error.getMessage());
         final var unlimited = new ZSTDCodec(ZSTDOptions.defaults().withLimit(Limits.UNLIMITED));
         final var whole = unlimited.decompress(frame.toByteArray());
-        assertEquals("decompressed size exceeds the largest array of 2147483639 bytes", whole.error().message());
+        assertEquals("Decompressed size exceeds the largest array of 2147483639 bytes", whole.error().message());
     }
 
     @Test

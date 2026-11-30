@@ -51,7 +51,7 @@ public final class Decoder extends BlockDecompressor {
     int block(final byte[] input, final int offset, final int length, final byte[] output, final int floor,
             final int position, final int capacity) {
         if (length == 0) {
-            throw Malformed.format("empty LZ4 block");
+            throw Malformed.format("Empty LZ4 block");
         }
         final var end = offset + length;
         final var limit = position + capacity;
@@ -86,19 +86,19 @@ public final class Decoder extends BlockDecompressor {
                     int value;
                     do {
                         if (ip >= end) {
-                            throw Malformed.format("unexpected end while reading literal length extension");
+                            throw Malformed.format("Unexpected end while reading literal length extension");
                         }
                         value = input[ip++] & 0xFF;
                         total += value;
                     } while (value == 255);
                     if (total > end - ip) {
-                        throw Malformed.format("literal length exceeds block size");
+                        throw Malformed.format("Literal length exceeds block size");
                     }
                     literals = (int) total;
                 }
                 if (literals > 0) {
                     if (literals > end - ip) {
-                        throw Malformed.format("literal length exceeds block size");
+                        throw Malformed.format("Literal length exceeds block size");
                     }
                     if (literals > limit - op) {
                         throw Malformed.limit(capacity);
@@ -119,16 +119,16 @@ public final class Decoder extends BlockDecompressor {
                     break;
                 }
                 if (ip + 1 >= end) {
-                    throw Malformed.format("truncated offset in block");
+                    throw Malformed.format("Truncated offset in block");
                 }
                 distance = (short) SHORT.get(input, ip) & 0xFFFF;
                 ip += 2;
             }
             if (distance == 0) {
-                throw Malformed.format("invalid match offset: 0 (offset must be at least 1)");
+                throw Malformed.format("Invalid match offset: 0 (offset must be at least 1)");
             }
             if (distance > op - floor) {
-                throw Malformed.format("invalid match offset: " + distance + " exceeds output length " + (op - floor));
+                throw Malformed.format("Invalid match offset: " + distance + " exceeds output length " + (op - floor));
             }
 
             long size = token & 0x0F;
@@ -136,7 +136,7 @@ public final class Decoder extends BlockDecompressor {
                 int value;
                 do {
                     if (ip >= end) {
-                        throw Malformed.format("unexpected end while reading match length extension");
+                        throw Malformed.format("Unexpected end while reading match length extension");
                     }
                     value = input[ip++] & 0xFF;
                     size += value;

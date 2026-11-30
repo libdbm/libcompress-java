@@ -162,11 +162,11 @@ final class Prefix {
         for (var i = 0; i < count; i++) {
             final var symbol = reader.bits(width);
             if (symbol >= alphabet) {
-                throw Malformed.format("simple prefix code symbol " + symbol + " is outside the alphabet");
+                throw Malformed.format("Simple prefix code symbol " + symbol + " is outside the alphabet");
             }
             for (var j = 0; j < i; j++) {
                 if (symbols[j] == symbol) {
-                    throw Malformed.format("simple prefix code has a duplicate symbol");
+                    throw Malformed.format("Simple prefix code has a duplicate symbol");
                 }
             }
             symbols[i] = symbol;
@@ -208,7 +208,7 @@ final class Prefix {
             }
         }
         if (used != 1 && space != 0) {
-            throw Malformed.format("code-length code is not complete");
+            throw Malformed.format("Code-length code is not complete");
         }
         final Prefix code;
         if (used == 1) {
@@ -251,7 +251,7 @@ final class Prefix {
             repeat += reader.bits(extra) + 3;
             final var count = repeat - old;
             if (count > alphabet - symbol) {
-                throw Malformed.format("code length repeat runs past the alphabet");
+                throw Malformed.format("Code length repeat runs past the alphabet");
             }
             if (value != 0) {
                 Arrays.fill(lengths, symbol, symbol + count, value);
@@ -260,7 +260,7 @@ final class Prefix {
             symbol += count;
         }
         if (free != 0) {
-            throw Malformed.format(free > 0 ? "prefix code is incomplete" : "prefix code is over-subscribed");
+            throw Malformed.format(free > 0 ? "Prefix code is incomplete" : "Prefix code is over-subscribed");
         }
         return lengths;
     }
