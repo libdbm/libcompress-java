@@ -14,7 +14,7 @@ import com.libdbm.compress.internal.Matches;
  * <p>A partial inflater returns what a truncated stream holds instead of failing: the output of every whole symbol
  * before the input ran out, and the bytes present of a stored block.
  */
-public final class Inflater {
+public final class Inflater extends Bitstream {
 
     static final int[] ORDER = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
 
@@ -24,11 +24,6 @@ public final class Inflater {
     private final Huffman literal = new Huffman();
     private final Huffman distance = new Huffman();
     private final boolean partial;
-    private byte[] input;
-    private int next;
-    private int end;
-    private long hold;
-    private int count;
     private int extra;
     private int consumed;
     private int mark;
@@ -168,11 +163,14 @@ public final class Inflater {
 
     /** The entry for the code at the low bits of {@code hold}, following a link to a subtable. */
     static int lookup(final int[] table, final int root, final long hold) {
-        final var entry = table[(int) (hold & ((1L << root) - 1))];
+        // The table's length is a power of two holding every index, so the mask changes none of them; it lets the
+        // compiler drop the range checks.
+        final var mask = table.length - 1;
+        final var entry = table[(int) (hold & ((1L << root) - 1)) & mask];
         if ((entry & Huffman.SUBTABLE) == 0) {
             return entry;
         }
-        return table[(entry >>> 16) + (int) ((hold >>> root) & ((1L << ((entry >>> 4) & 0xF)) - 1))];
+        return table[(entry >>> 16) + (int) ((hold >>> root) & ((1L << ((entry >>> 11) & 0xF)) - 1)) & mask];
     }
 
     private int stored(final byte[] output, final int position, final int limit, final int capacity) {
@@ -260,9 +258,10 @@ public final class Inflater {
     }
 
     /**
-     * Decodes one block's symbols. While at least 16 input bytes and room for a 258-byte match remain, symbols are
-     * decoded without checking for the end of the input or of the output: the bit buffer is refilled without a
-     * branch, and up to three literals are taken per refill. Near either end, each symbol is checked.
+     * Decodes one block's symbols. While at least 16 input bytes and room for a 258-byte match plus slack remain,
+     * symbols are decoded without checking for the end of the input or output: the bit buffer refills branchlessly,
+     * root-table literals bypass subtable checks and emit 1 or 2 bytes per lookup (up to 5 lookups per refill). Near
+     * either end, each symbol is checked individually using single-literal lengths.
      */
     private int codes(final Huffman literals, final Huffman distances, final byte[] output, final int start,
             final int position, final int limit, final int capacity) {
@@ -275,65 +274,16 @@ public final class Inflater {
         var op = position;
         while (true) {
             if (next <= safe && op <= room) {
-                // Here extra is 0: it is set only once fewer than 8 input bytes remain.
-                hold |= (long) LONG.get(input, next) << count;
-                next += (63 - count) >>> 3;
-                count |= 56;
-                var entry = lookup(table, root, hold);
-                if (entry < 0) {
-                    var used = entry & 0xF;
-                    hold >>>= used;
-                    count -= used;
-                    output[op++] = (byte) (entry >>> 16);
-                    entry = lookup(table, root, hold);
-                    if (entry < 0) {
-                        used = entry & 0xF;
-                        hold >>>= used;
-                        count -= used;
-                        output[op++] = (byte) (entry >>> 16);
-                        entry = lookup(table, root, hold);
-                        if (entry < 0) {
-                            used = entry & 0xF;
-                            hold >>>= used;
-                            count -= used;
-                            output[op++] = (byte) (entry >>> 16);
-                            continue;
-                        }
-                    }
-                    if (count < 48) {
-                        // The refill adds bits above count only, so the bits entry was looked up from are unchanged.
-                        hold |= (long) LONG.get(input, next) << count;
-                        next += (63 - count) >>> 3;
-                        count |= 56;
-                    }
+                op = fast(literals, distances, output, -start, op, room);
+                if (op < 0) {
+                    return ~op;
                 }
-                if ((entry & Huffman.EXCEPTION) != 0) {
-                    if ((entry & Huffman.END) != 0) {
-                        final var used = entry & 0xF;
-                        hold >>>= used;
-                        count -= used;
-                        return op;
-                    }
-                    throw invalid(entry);
-                }
-                final var length = value(entry);
-                final var link = lookup(near, reach, hold);
-                if ((link & Huffman.EXCEPTION) != 0) {
-                    throw far(link);
-                }
-                final var distance = value(link);
-                if (distance > op - start) {
-                    throw Malformed.format("Distance exceeds output size: distance=" + distance + ", outputLength="
-                            + (op - start));
-                }
-                op = Matches.copy(output, op, distance, length, limit);
                 continue;
             }
             if (count < 48) {
                 refill();
             }
             final var entry = lookup(table, root, hold);
-            final var used = entry & 0xF;
             if (needs(entry, literals.longest) > count - extra) {
                 throw ended(op);
             }
@@ -344,12 +294,14 @@ public final class Inflater {
                 if (op == limit) {
                     throw Malformed.limit(capacity);
                 }
-                hold >>>= used;
-                count -= used;
-                output[op++] = (byte) (entry >>> 16);
+                final var single = (entry >>> 11) & 0xF;
+                hold >>>= single;
+                count -= single;
+                output[op++] = (byte) (entry >>> 15);
                 continue;
             }
             if ((entry & Huffman.END) != 0) {
+                final var used = entry & 0xF;
                 hold >>>= used;
                 count -= used;
                 return op;
@@ -376,21 +328,24 @@ public final class Inflater {
 
     /**
      * The input bits {@code entry} takes: its code and extra bits, or {@code longest}, the table's longest code, for
-     * an unassigned code, whose own length is not known. Fewer real bits than this means the input ended inside the
-     * code, whatever it decodes to.
+     * an unassigned code, whose own length is not known. For a literal entry (which may hold two paired literals in the
+     * root table), returns the first literal's own bit length.
      */
     private static int needs(final int entry, final int longest) {
+        if (entry < 0) {
+            return (entry >>> 11) & 0xF;
+        }
         final var used = entry & 0xF;
         if (used == 0) {
             return longest;
         }
-        return (entry & Huffman.EXCEPTION) != 0 || entry < 0 ? used : used + ((entry >>> 4) & 0xF);
+        return (entry & Huffman.EXCEPTION) != 0 ? used : used + ((entry >>> 11) & 0xF);
     }
 
     /** Takes the code and extra bits of a length or distance {@code entry} and returns its value. */
     private int value(final int entry) {
         final var used = entry & 0xF;
-        final var more = (entry >>> 4) & 0xF;
+        final var more = (entry >>> 11) & 0xF;
         final var value = (entry >>> 16) + (int) ((hold >>> used) & ((1L << more) - 1));
         hold >>>= used + more;
         count -= used + more;

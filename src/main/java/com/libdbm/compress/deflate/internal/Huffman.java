@@ -4,13 +4,19 @@ import java.util.Arrays;
 import com.libdbm.compress.internal.Malformed;
 
 /**
- * DEFLATE Huffman decode tables with libdeflate's two-level layout and entry format: a root table indexed by the next
- * input bits (least significant first), with subtables for longer codes. An entry holds the code length in bits 0-3, a
- * count of extra bits in bits 4-7 and a value in bits 16-30. The value of a literal is its byte, with {@link #LITERAL}
- * set; of a length or distance code, the base the extra bits are added to. A link to a subtable has {@link #SUBTABLE}
- * set, the subtable's offset as its value and its index width as its extra bits. The end of a block and an invalid
- * symbol have {@link #EXCEPTION} set, with their code length; the end of a block also has {@link #END}, and an invalid
- * symbol has the symbol as its value. A code no symbol has is {@link #EXCEPTION} alone, with a code length of 0.
+ * DEFLATE Huffman decode tables with a two-level layout and double-literal root entries: a root table indexed by the
+ * next input bits (least significant first), with subtables for longer codes.
+ *
+ * <p>A literal entry has {@link #LITERAL} (the sign bit, negative) set: bits 0-3 hold the total code bits consumed
+ * ({@code len0 + len1} when two consecutive literals fit in the root, else {@code len0}; bits 4-5 are always zero so
+ * {@code bits >>>= entry} shifts without masking), bits 6-7 hold the literal count (1 or 2), bits 8-10 are zero (clear
+ * of the flag bits), bits 11-14 hold {@code len0} alone (used by the checked tail for exact partial-mode truncation),
+ * bits 15-22 hold the first literal byte, and bits 23-30 hold the second literal byte.
+ *
+ * <p>Non-literal entries ({@code >= 0}) hold the code length in bits 0-3 (bits 4-5 always zero), extra bits (or
+ * subtable index width) in bits 11-14, and the base value (or subtable offset) in bits 16-30. A link to a subtable
+ * has {@link #SUBTABLE} set. End-of-block and invalid symbols have {@link #EXCEPTION} set, with {@link #END} also set
+ * for end-of-block. An unassigned code is {@link #EXCEPTION} alone, with a code length of 0.
  */
 public final class Huffman {
 
@@ -43,7 +49,7 @@ public final class Huffman {
         513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
     private static final int[] DISTANCE_EXTRA = {0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9,
         10, 10, 11, 11, 12, 12, 13, 13};
-    private static final int[] ROOTS = {7, 10, 8};
+    private static final int[] ROOTS = {7, 11, 9};
 
     /** The fixed literal/length table of RFC 1951 section 3.2.6. */
     public static final Huffman LITERALS;
@@ -108,14 +114,22 @@ public final class Huffman {
             final int kind) {
         Arrays.fill(counts, 0);
         var bits = 0;
+        var shortest = 16;
         for (var i = 0; i < count; i++) {
             final var length = lengths[offset + i];
             counts[length]++;
-            bits = Math.max(bits, length);
+            if (length > 0) {
+                if (length > bits) {
+                    bits = length;
+                }
+                if (i < 256 && length < shortest) {
+                    shortest = length;
+                }
+            }
         }
         counts[0] = 0;
+        var left = 1;
         if (bits > 0) {
-            var left = 1;
             for (var width = 1; width <= 15; width++) {
                 left = (left << 1) - counts[width];
                 if (left < 0) {
@@ -145,24 +159,31 @@ public final class Huffman {
         final var mask = size - 1;
         final var extra = bits - root;
         final var sub = 1 << extra;
-        if (offsets.length < size) {
-            offsets = new int[size];
-        }
-        Arrays.fill(offsets, 0, size, 0);
         var total = size;
-        for (var symbol = 0; symbol < count; symbol++) {
-            if (lengths[offset + symbol] > root && offsets[reversed[symbol] & mask] == 0) {
-                offsets[reversed[symbol] & mask] = total;
-                total += sub;
+        if (extra > 0) {
+            if (offsets.length < size) {
+                offsets = new int[size];
+            }
+            Arrays.fill(offsets, 0, size, 0);
+            for (var symbol = 0; symbol < count; symbol++) {
+                if (lengths[offset + symbol] > root && offsets[reversed[symbol] & mask] == 0) {
+                    offsets[reversed[symbol] & mask] = total;
+                    total += sub;
+                }
             }
         }
         if (table.length < total) {
-            table = new int[total];
+            // A power of two, so a lookup masked with table.length - 1 is unchanged and needs no range check.
+            table = new int[Math.max(1, Integer.highestOneBit(total - 1) << 1)];
         }
-        Arrays.fill(table, 0, total, EXCEPTION);
-        for (var prefix = 0; prefix < size; prefix++) {
-            if (offsets[prefix] != 0) {
-                table[prefix] = offsets[prefix] << 16 | SUBTABLE | extra << 4;
+        if (bits == 0 || left > 0) {
+            Arrays.fill(table, 0, total, EXCEPTION);
+        }
+        if (total > size) {
+            for (var prefix = 0; prefix < size; prefix++) {
+                if (offsets[prefix] != 0) {
+                    table[prefix] = offsets[prefix] << 16 | SUBTABLE | extra << 11;
+                }
             }
         }
         for (var symbol = 0; symbol < count; symbol++) {
@@ -170,16 +191,43 @@ public final class Huffman {
             if (length == 0) {
                 continue;
             }
-            final var entry = entry(kind, symbol) | length;
+            final var base = entry(kind, symbol);
+            final var entry = base < 0 ? base | length << 11 | length : base | length;
             final var value = reversed[symbol];
             if (length <= root) {
                 for (var index = value; index < size; index += 1 << length) {
                     table[index] = entry;
                 }
             } else {
-                final var base = offsets[value & mask];
+                final var offsetBase = offsets[value & mask];
                 for (var index = value >> root; index < sub; index += 1 << (length - root)) {
-                    table[base + index] = entry;
+                    table[offsetBase + index] = entry;
+                }
+            }
+        }
+        if (kind == LITERALS_KIND && shortest * 2 <= root) {
+            // Pair consecutive short literals whose combined bits fit in the root table: iterate only the literal
+            // symbols short enough to pair (len0 <= root - shortest). Each slot value + (k << len0) has suffix k,
+            // and table[k] always retains its own first literal's length (bits 11-14) and byte (bits 15-22) even if
+            // already paired.
+            final var maxFirst = root - shortest;
+            final var literals = Math.min(count, 256);
+            for (var symbol = 0; symbol < literals; symbol++) {
+                final var len0 = lengths[offset + symbol];
+                if (len0 > 0 && len0 <= maxFirst) {
+                    final var first = LITERAL | symbol << 15 | len0 << 11;
+                    final var limit = size >>> len0;
+                    final var value = reversed[symbol];
+                    for (var k = 0; k < limit; k++) {
+                        final var second = table[k];
+                        if (second < 0) {
+                            final var len1 = (second >>> 11) & 0xF;
+                            final var sum = len0 + len1;
+                            if (sum <= root) {
+                                table[value + (k << len0)] = first | (second & 0x7F8000) << 8 | 2 << 6 | sum;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -191,15 +239,15 @@ public final class Huffman {
             return symbol << 16;
         }
         if (kind == DISTANCES_KIND) {
-            return symbol < 30 ? DISTANCE_BASE[symbol] << 16 | DISTANCE_EXTRA[symbol] << 4 : EXCEPTION | symbol << 16;
+            return symbol < 30 ? DISTANCE_BASE[symbol] << 16 | DISTANCE_EXTRA[symbol] << 11 : EXCEPTION | symbol << 16;
         }
         if (symbol < 256) {
-            return LITERAL | symbol << 16;
+            return LITERAL | symbol << 15 | 1 << 6;
         }
         if (symbol == 256) {
             return EXCEPTION | END;
         }
-        return symbol <= 285 ? LENGTH_BASE[symbol - 257] << 16 | LENGTH_EXTRA[symbol - 257] << 4
+        return symbol <= 285 ? LENGTH_BASE[symbol - 257] << 16 | LENGTH_EXTRA[symbol - 257] << 11
                 : EXCEPTION | symbol << 16;
     }
 }

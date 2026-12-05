@@ -58,6 +58,23 @@ class LZ4RawTests {
     }
 
     @Test
+    void testDecodesALongOverlappingMatchThatEndsNearTheEndOfAnExactBuffer() {
+        // One long match at each short distance, ending 5 bytes before the end (the format's last literals), so
+        // into a buffer of the exact size it runs into the last 8 bytes, where no 8-byte store may pass the end.
+        final var random = new Random(7);
+        for (var distance = 1; distance <= 16; distance++) {
+            for (final var length : new int[] {20, 21, 23, 100, 10_000}) {
+                final var data = new byte[length];
+                for (var i = 0; i < length; i++) {
+                    data[i] = i < distance ? (byte) random.nextInt() : data[i - distance];
+                }
+                assertArrayEquals(data, RAW.decompress(RAW.compress(data), length).value(),
+                        "distance " + distance + ", length " + length);
+            }
+        }
+    }
+
+    @Test
     void testRoundTripsTheCorpusAndTheEdgeCases() {
         for (final var name : Corpus.names()) {
             final var original = Corpus.read(name);

@@ -96,10 +96,22 @@ public final class XXH64 {
             stripe(stripe, 0);
             buffered = 0;
         }
+        // The accumulators stay in locals across the stripes, written back once.
+        var a = v1;
+        var b = v2;
+        var c = v3;
+        var d = v4;
         while (end - index >= 32) {
-            stripe(data, index);
+            a = round(a, (long) LONG.get(data, index));
+            b = round(b, (long) LONG.get(data, index + 8));
+            c = round(c, (long) LONG.get(data, index + 16));
+            d = round(d, (long) LONG.get(data, index + 24));
             index += 32;
         }
+        v1 = a;
+        v2 = b;
+        v3 = c;
+        v4 = d;
         System.arraycopy(data, index, stripe, 0, end - index);
         buffered = end - index;
     }

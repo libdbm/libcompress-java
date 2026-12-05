@@ -37,36 +37,35 @@ final class Sequences {
     private static final Table ML_DEFAULT = predefined(ML_NORM, 6, ML_BASE, ML_BITS);
     private static final Table OF_DEFAULT = predefined(OF_NORM, 5, OF_BASE, OF_BITS);
 
-    /** A sequence coding table: per state, the code's base and extra bits, and the next state's bits and baseline. */
+    /**
+     * A sequence coding table: per state, one entry packing the code's base (bits 0-31), the state-bit mask
+     * {@code (1 << width) - 1} (32-40), the state bits width (41-44), the code's extra bits (45-49), and the next
+     * state's baseline (55-63). Bases reach 2^31 - 3, baselines and masks 511, state bits 9 and extra bits 31, so
+     * each field fits with no mask needed to unpack the baseline.
+     */
     static final class Table {
 
-        final int[] symbols = new int[512];
-        final int[] bases = new int[512];
-        final int[] extras = new int[512];
-        final int[] widths = new int[512];
-        final int[] nexts = new int[512];
+        final long[] entries = new long[512];
         int log;
+
+        private static long entry(final int base, final int next, final int width, final int extra) {
+            final var mask = (1 << width) - 1;
+            return (base & 0xFFFFFFFFL) | (long) mask << 32 | (long) width << 41 | (long) extra << 45
+                    | (long) next << 55;
+        }
 
         void fill(final FSE fse, final int[] base, final int[] bits) {
             log = fse.log;
             final var size = 1 << log;
             for (var state = 0; state < size; state++) {
                 final var symbol = fse.symbols[state];
-                symbols[state] = symbol;
-                bases[state] = base[symbol];
-                extras[state] = bits[symbol];
-                widths[state] = fse.bits[state];
-                nexts[state] = fse.baselines[state];
+                entries[state] = entry(base[symbol], fse.baselines[state], fse.bits[state], bits[symbol]);
             }
         }
 
         void single(final int symbol, final int[] base, final int[] bits) {
             log = 0;
-            symbols[0] = symbol;
-            bases[0] = base[symbol];
-            extras[0] = bits[symbol];
-            widths[0] = 0;
-            nexts[0] = 0;
+            entries[0] = entry(base[symbol], 0, 0, bits[symbol]);
         }
     }
 
@@ -233,17 +232,167 @@ final class Sequences {
         var ll = lengths.log == 0 ? 0 : reader.read(lengths.log);
         var of = offsets.log == 0 ? 0 : reader.read(offsets.log);
         var ml = matches.log == 0 ? 0 : reader.read(matches.log);
-        // The bit state lives in locals; the reload is BitReader.load's common branch, and the rest goes to it.
+        final var runs = lengths.entries;
+        final var distances = offsets.entries;
+        final var copies = matches.entries;
+        final var source = literals.bytes;
+        final var available = literals.start + literals.length;
+        final var outEnd = Math.min(Math.min(stop, limit), output.length);
+        final var fastOut = outEnd - 32;
+        final var fastLit = source.length - 16;
+        final var bottom = reader.start() + 24;
+        final var maxWindow = window >= 0 && window < Integer.MAX_VALUE ? (int) window : Integer.MAX_VALUE;
+        var consumed = reader.consumed();
+        var current = reader.current();
+        var literal = literals.start;
+        var op = position;
+        var r0 = rep0;
+        var r1 = rep1;
+        var r2 = rep2;
+        final var last = count - 1;
+        var index = 0;
+
+        // Fast loop: current >= start + 24 keeps all reloads (max 16 bytes/sequence) in bounds; op <= outEnd - 32
+        // covers inline 16-byte literal + 16-byte match copies; literal <= source.length - 16 covers 16-byte literal
+        // loads (including run == 0, avoiding a data-dependent branch; Literals.buffer carries 16 bytes of slack).
+        while (index < last && current >= bottom && op <= fastOut && literal <= fastLit) {
+            final var offset = distances[of];
+            final var length = copies[ml];
+            final var span = runs[ll];
+            final var spare = (int) (offset >>> 45) & 0x1F;
+            final var more = (int) (length >>> 45) & 0x1F;
+            final var extra = (int) (span >>> 45) & 0x1F;
+            final var lw = (int) (span >>> 41) & 0xF;
+            final var mw = (int) (length >>> 41) & 0xF;
+            final var ow = (int) (offset >>> 41) & 0xF;
+            var cursor = current - (consumed >>> 3);
+            final var avail = 64 - (consumed & 7);
+            final var bits = (long) LONG.get(data, cursor);
+            final var a1 = avail - spare;
+            final var a2 = a1 - more;
+            final var a3 = a2 - extra;
+            // Requires spare + more + extra > 57 (e.g. >= 64 MB offset plus >32 KB match and literal); fall back cleanly.
+            if (a3 < 0) {
+                break;
+            }
+            // Right-aligned extraction: for 0 <= a_k <= 64 and n <= avail - a_k, (bits >>> a_k) & ((1 << n) - 1)
+            // is exact for all n in 0..31 (including n == 0 where the mask is 0).
+            final var value = (int) offset + ((int) (bits >>> a1) & ((1 << spare) - 1));
+            final var match = (int) length + ((int) (bits >>> a2) & ((1 << more) - 1));
+            final var run = (int) span + ((int) (bits >>> a3) & ((1 << extra) - 1));
+            var word = bits;
+            var left = a3;
+            // Reload once before the three FSE state updates only when fewer bits than lw + mw + ow remain.
+            if (left < lw + mw + ow) {
+                final var used = 64 - left;
+                cursor -= used >>> 3;
+                left = 64 - (used & 7);
+                word = (long) LONG.get(data, cursor);
+            }
+            final var a4 = left - lw;
+            final var a5 = a4 - mw;
+            final var a6 = a5 - ow;
+            ll = ((int) (span >>> 55) + ((int) (word >>> a4) & ((int) (span >>> 32) & 0x1FF))) & 511;
+            ml = ((int) (length >>> 55) + ((int) (word >>> a5) & ((int) (length >>> 32) & 0x1FF))) & 511;
+            of = ((int) (offset >>> 55) + ((int) (word >>> a6) & ((int) (offset >>> 32) & 0x1FF))) & 511;
+            current = cursor;
+            consumed = 64 - a6;
+
+            if (run > available - literal) {
+                throw Malformed.format("Sequence needs " + run + " literals but only " + (available - literal)
+                        + " remain");
+            }
+            if (run <= 16) {
+                LONG.set(output, op, (long) LONG.get(source, literal));
+                LONG.set(output, op + 8, (long) LONG.get(source, literal + 8));
+            } else {
+                if (run > outEnd - op) {
+                    room(op, run, stop, limit);
+                }
+                System.arraycopy(source, literal, output, op, run);
+            }
+            op += run;
+            literal += run;
+
+            final int distance;
+            // OF_BITS[code] == code for all 0..31, so spare > 1 iff code > 1 (non-repeat offset).
+            if (spare > 1) {
+                r2 = r1;
+                r1 = r0;
+                r0 = value;
+                distance = value;
+            } else {
+                final var repeat = value + (run == 0 ? 1 : 0);
+                if (repeat == 0) {
+                    distance = r0;
+                } else if (repeat == 1) {
+                    distance = r1;
+                    r1 = r0;
+                    r0 = distance;
+                } else if (repeat == 2) {
+                    distance = r2;
+                    r2 = r1;
+                    r1 = r0;
+                    r0 = distance;
+                } else {
+                    distance = r0 - 1;
+                    if (distance == 0) {
+                        throw Malformed.format("Repeat offset resolves to 0");
+                    }
+                    r2 = r1;
+                    r1 = r0;
+                    r0 = distance;
+                }
+            }
+            final var bound = Math.min(op - floor, maxWindow);
+            if (Integer.compareUnsigned(distance, bound) > 0) {
+                if (distance > maxWindow) {
+                    throw Malformed.format("Match offset " + distance + " exceeds window size " + window);
+                }
+                throw Malformed.format("Match offset " + distance + " exceeds available " + (op - floor));
+            }
+            if (match <= 16 && distance >= 8 && op <= outEnd - 16) {
+                final var from = op - distance;
+                LONG.set(output, op, (long) LONG.get(output, from));
+                LONG.set(output, op + 8, (long) LONG.get(output, from + 8));
+                op += match;
+            } else {
+                if (match > outEnd - op) {
+                    room(op, match, stop, limit);
+                }
+                op = Matches.copy(output, op, distance, match, outEnd);
+            }
+            index++;
+        }
+
+        rep0 = r0;
+        rep1 = r1;
+        rep2 = r2;
+        if (index > 0) {
+            reader.set(current, consumed, (long) LONG.get(data, current));
+        }
+        return tail(data, index, count, ll, of, ml, runs, distances, copies, literals, literal, available,
+                output, floor, op, stop, limit, window);
+    }
+
+    private int tail(final byte[] data, final int first, final int count, final int llStart, final int ofStart,
+            final int mlStart, final long[] runs, final long[] distances, final long[] copies,
+            final Literals literals, final int literalStart, final int available, final byte[] output, final int floor,
+            final int position, final int stop, final int limit, final long window) {
         var bits = reader.bits();
         var consumed = reader.consumed();
         var current = reader.current();
-        final var floor8 = reader.start() + 8;
-        final var source = literals.bytes;
-        var literal = literals.start;
-        final var available = literals.start + literals.length;
+        var ll = llStart;
+        var of = ofStart;
+        var ml = mlStart;
+        var literal = literalStart;
         var op = position;
+        var r0 = rep0;
+        var r1 = rep1;
+        var r2 = rep2;
         final var last = count - 1;
-        for (var index = 0; index < count; index++) {
+        final var floor8 = reader.start() + 8;
+        for (var index = first; index < count; index++) {
             if (consumed <= 64 && current >= floor8) {
                 current -= consumed >>> 3;
                 consumed &= 7;
@@ -258,9 +407,9 @@ final class Sequences {
                 consumed = reader.consumed();
                 current = reader.current();
             }
-            final var code = offsets.symbols[of];
-            final var spare = offsets.extras[of];
-            final var value = offsets.bases[of] + peek(bits, consumed, spare);
+            final var offset = distances[of];
+            final var spare = (int) (offset >>> 45) & 0x1F;
+            final var value = (int) offset + peek(bits, consumed, spare);
             consumed += spare;
             if (consumed <= 64 && current >= floor8) {
                 current -= consumed >>> 3;
@@ -273,11 +422,13 @@ final class Sequences {
                 consumed = reader.consumed();
                 current = reader.current();
             }
-            final var more = matches.extras[ml];
-            final var match = matches.bases[ml] + peek(bits, consumed, more);
+            final var length = copies[ml];
+            final var more = (int) (length >>> 45) & 0x1F;
+            final var match = (int) length + peek(bits, consumed, more);
             consumed += more;
-            final var extra = lengths.extras[ll];
-            final var run = lengths.bases[ll] + peek(bits, consumed, extra);
+            final var span = runs[ll];
+            final var extra = (int) (span >>> 45) & 0x1F;
+            final var run = (int) span + peek(bits, consumed, extra);
             consumed += extra;
             if (index < last) {
                 if (consumed <= 64 && current >= floor8) {
@@ -291,14 +442,14 @@ final class Sequences {
                     consumed = reader.consumed();
                     current = reader.current();
                 }
-                final var lw = lengths.widths[ll];
-                ll = lengths.nexts[ll] + peek(bits, consumed, lw);
+                final var lw = (int) (span >>> 41) & 0xF;
+                ll = ((int) (span >>> 55) + peek(bits, consumed, lw)) & 511;
                 consumed += lw;
-                final var mw = matches.widths[ml];
-                ml = matches.nexts[ml] + peek(bits, consumed, mw);
+                final var mw = (int) (length >>> 41) & 0xF;
+                ml = ((int) (length >>> 55) + peek(bits, consumed, mw)) & 511;
                 consumed += mw;
-                final var ow = offsets.widths[of];
-                of = offsets.nexts[of] + peek(bits, consumed, ow);
+                final var ow = (int) (offset >>> 41) & 0xF;
+                of = ((int) (offset >>> 55) + peek(bits, consumed, ow)) & 511;
                 consumed += ow;
             }
             if (run > 0) {
@@ -309,36 +460,34 @@ final class Sequences {
                 op = append(literals, literal, run, output, op, stop, limit);
                 literal += run;
             }
-            // Every match length is at least 3 (the smallest base), so each sequence has a match.
-            var repeat = code == 0 ? 0 : code == 1 ? value : 4;
-            if (code <= 1 && run == 0) {
-                repeat++;
-            }
             final int distance;
-            if (repeat <= 3) {
-                final var chosen = switch (repeat) {
-                    case 0 -> rep0;
-                    case 1 -> rep1;
-                    case 2 -> rep2;
-                    default -> rep0 - 1;
-                };
-                if (chosen == 0) {
-                    throw Malformed.format("Repeat offset resolves to 0");
-                }
-                if (repeat == 1) {
-                    rep1 = rep0;
-                    rep0 = chosen;
-                } else if (repeat >= 2) {
-                    rep2 = rep1;
-                    rep1 = rep0;
-                    rep0 = chosen;
-                }
-                distance = chosen;
-            } else {
-                rep2 = rep1;
-                rep1 = rep0;
-                rep0 = value;
+            if (spare > 1) {
+                r2 = r1;
+                r1 = r0;
+                r0 = value;
                 distance = value;
+            } else {
+                final var repeat = value + (run == 0 ? 1 : 0);
+                if (repeat == 0) {
+                    distance = r0;
+                } else if (repeat == 1) {
+                    distance = r1;
+                    r1 = r0;
+                    r0 = distance;
+                } else if (repeat == 2) {
+                    distance = r2;
+                    r2 = r1;
+                    r1 = r0;
+                    r0 = distance;
+                } else {
+                    distance = r0 - 1;
+                    if (distance == 0) {
+                        throw Malformed.format("Repeat offset resolves to 0");
+                    }
+                    r2 = r1;
+                    r1 = r0;
+                    r0 = distance;
+                }
             }
             if (window >= 0 && distance > window) {
                 throw Malformed.format("Match offset " + distance + " exceeds window size " + window);
@@ -348,6 +497,9 @@ final class Sequences {
             }
             op = copy(output, op, distance, match, stop, limit);
         }
+        rep0 = r0;
+        rep1 = r1;
+        rep2 = r2;
         reader.set(current, consumed, bits);
         reader.finish();
         if (literal < available) {

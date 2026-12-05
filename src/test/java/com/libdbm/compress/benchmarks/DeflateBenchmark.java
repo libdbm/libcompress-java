@@ -46,6 +46,7 @@ public class DeflateBenchmark {
     private byte[] stream;
     private byte[] output;
     private byte[] compressed;
+    private DeflateCodec codec;
     private Compressor ours;
     private Decompressor restorer;
     private Deflater deflater;
@@ -54,7 +55,7 @@ public class DeflateBenchmark {
     @Setup(Level.Trial)
     public void setup() {
         original = Inputs.load(input);
-        final var codec = new DeflateCodec(DeflateOptions.defaults().withLevel(level));
+        codec = new DeflateCodec(DeflateOptions.defaults().withLevel(level));
         ours = codec.compressor();
         restorer = codec.decompressor();
         // zlib's stored blocks on incompressible input are a few bytes per 16K larger than our bound.
@@ -66,6 +67,9 @@ public class DeflateBenchmark {
             throw new IllegalStateException("zlib output does not fit the buffer: " + input);
         }
         output = new byte[original.length];
+        if (!Arrays.equals(codec.decompress(stream).value(), original)) {
+            throw new IllegalStateException("libcompress does not decode " + input);
+        }
     }
 
     @TearDown(Level.Trial)
@@ -87,6 +91,11 @@ public class DeflateBenchmark {
     @Benchmark
     public int oursDecompress() {
         return restorer.decompress(stream, 0, stream.length, output, 0, output.length).value();
+    }
+
+    @Benchmark
+    public int oneShot() {
+        return codec.decompress(stream).value().length;
     }
 
     @Benchmark

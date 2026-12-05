@@ -40,6 +40,7 @@ public class ZSTDBenchmark {
     private byte[] frame;
     private byte[] compressed;
     private byte[] output;
+    private ZSTDCodec codec;
     private Compressor ours;
     private Decompressor restorer;
     private ZstdJavaCompressor air;
@@ -48,7 +49,7 @@ public class ZSTDBenchmark {
     @Setup(Level.Trial)
     public void setup() {
         original = Inputs.load(input);
-        final var codec = new ZSTDCodec();
+        codec = new ZSTDCodec();
         air = new ZstdJavaCompressor();
         unair = new ZstdJavaDecompressor();
         compressed = new byte[Math.max(codec.bound(original.length), air.maxCompressedLength(original.length))];
@@ -57,6 +58,9 @@ public class ZSTDBenchmark {
         output = new byte[original.length];
         ours = codec.compressor();
         restorer = codec.decompressor();
+        if (!Arrays.equals(codec.decompress(frame).value(), original)) {
+            throw new IllegalStateException("libcompress does not decode " + input);
+        }
     }
 
     @Benchmark
@@ -72,6 +76,11 @@ public class ZSTDBenchmark {
     @Benchmark
     public int oursDecompress() {
         return restorer.decompress(frame, 0, frame.length, output, 0, output.length).value();
+    }
+
+    @Benchmark
+    public int oneShot() {
+        return codec.decompress(frame).value().length;
     }
 
     @Benchmark

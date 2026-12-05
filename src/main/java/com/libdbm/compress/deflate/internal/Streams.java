@@ -253,7 +253,11 @@ public final class Streams {
                 System.arraycopy(flow.window, from, hold, held, count);
                 held += count;
             } else {
-                offer(flow.window, from, count);
+                // step() only runs once head == tail, so flow.window[from, from + count) stays untouched until drained.
+                produced += count;
+                ready = flow.window;
+                head = from;
+                tail = from + count;
             }
             if (ended) {
                 flow.align();
@@ -272,16 +276,6 @@ public final class Streams {
                 }
                 member = false;
             }
-        }
-
-        private void offer(final byte[] bytes, final int offset, final int count) {
-            produced += count;
-            if (ready.length < count) {
-                ready = new byte[Math.max(count, 65536)];
-            }
-            System.arraycopy(bytes, offset, ready, 0, count);
-            head = 0;
-            tail = count;
         }
 
         /**

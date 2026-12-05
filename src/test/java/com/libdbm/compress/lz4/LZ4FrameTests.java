@@ -81,6 +81,21 @@ class LZ4FrameTests {
     private static final int K64 = 4 << 4;
 
     @Test
+    void testTheContentSizeIsWrittenOnlyForNonEmptyInput() {
+        // As the reference encoder does: a declared size of 0 reads as unknown, so an empty frame leaves it out.
+        final var empty = FRAME.compress(new byte[0]);
+        assertEquals(0, empty[4] & 0x08, "content-size flag on an empty frame");
+        assertEquals(4 + 3 + 4 + 4, empty.length, "magic, descriptor, end mark and content checksum");
+        assertArrayEquals(new byte[0], FRAME.decompress(empty).value());
+        assertArrayEquals(new byte[0], FRAME.decompress(empty, 0).value());
+        final var data = "hello, hello, hello".getBytes();
+        final var sized = FRAME.compress(data);
+        assertEquals(0x08, sized[4] & 0x08, "content-size flag on a non-empty frame");
+        assertEquals(data.length, ByteBuffer.wrap(sized, 6, 8).order(ByteOrder.LITTLE_ENDIAN).getLong());
+        assertArrayEquals(data, FRAME.decompress(sized).value());
+    }
+
+    @Test
     void testDecodesTheLz4ToolFixtures() {
         for (final var name : List.of("artificial/aaa.txt", "artificial/alphabet.txt", "calgary/paper1",
                 "canterbury/alice29.txt", "empty.txt", "html", "random.bin", "zeros.bin")) {
@@ -169,6 +184,20 @@ class LZ4FrameTests {
         assertEquals(128 * 1024, Frame.hint(new Builder(INDEPENDENT | 0x08, K64, 1L << 40).end()));
         assertEquals(256, Frame.hint(new Builder(INDEPENDENT | 0x08, K64, 3).end()));
         assertEquals(1024, Frame.hint(new Builder(INDEPENDENT, K64, -1).end()));
+    }
+
+    @Test
+    void testWrittenFramesDeclareTheirSizeSoTheFirstBufferFits() {
+        for (final var length : new int[] {1, 1000, 1 << 20}) {
+            final var data = new byte[length];
+            final var frame = FRAME.compress(data);
+            final var header = Frame.header(frame, 0, frame.length);
+            assertEquals(length, header.size(), "length " + length);
+            // Zeros compress far more than 4 times, past the guess for a frame without a size.
+            assertEquals(Math.max(256, length), Frame.hint(frame), "length " + length);
+            assertArrayEquals(data, FRAME.decompress(frame).value(), "length " + length);
+        }
+        assertArrayEquals(new byte[0], FRAME.decompress(FRAME.compress(new byte[0])).value());
     }
 
     @Test

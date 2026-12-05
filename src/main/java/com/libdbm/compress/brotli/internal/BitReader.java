@@ -1,7 +1,9 @@
 package com.libdbm.compress.brotli.internal;
 
+import static com.libdbm.compress.internal.Views.LONG;
+
 /**
- * Reads a Brotli stream least significant bit first (RFC 7932 section 2), with up to 64 bits buffered. Reads of up to
+ * Reads a Brotli stream least significant bit first (RFC 7932 section 2), with up to 63 bits buffered. Reads of up to
  * 24 bits are supported, the widest field the format has.
  *
  * <p>Running out of input throws {@link Underflow}: the stream reader takes it as a request for more input, and the
@@ -21,11 +23,11 @@ final class BitReader {
         }
     }
 
-    private final byte[] data;
-    private final int end;
-    private int next;
-    private long hold;
-    private int count;
+    final byte[] data;
+    final int end;
+    int next;
+    long hold;
+    int count;
 
     /**
      * A reader of {@code data[offset, end)}.
@@ -38,6 +40,16 @@ final class BitReader {
         this.data = data;
         this.next = offset;
         this.end = end;
+    }
+
+    /**
+     * Writes back the bit state from a fast loop, clearing any loaded bits above {@code count} so direct reads and
+     * {@link #done()} see only buffered bits.
+     */
+    void sync(final int next, final long hold, final int count) {
+        this.next = next;
+        this.hold = count == 0 ? 0 : hold & (-1L >>> (64 - count));
+        this.count = count;
     }
 
     /**
@@ -59,7 +71,15 @@ final class BitReader {
     }
 
     private void fill() {
-        while (count <= 56 && next < end) {
+        if (count < 56 && next + 8 <= end) {
+            hold |= (long) LONG.get(data, next) << count;
+            final var bytes = (63 - count) >>> 3;
+            next += bytes;
+            count += bytes << 3;
+            hold &= -1L >>> (64 - count);
+            return;
+        }
+        while (count < 56 && next < end) {
             hold |= (long) (data[next++] & 0xFF) << count;
             count += 8;
         }

@@ -162,7 +162,8 @@ public final class Frame {
      */
     public static int bound(final int length, final int block) {
         final var blocks = Math.max(1, (length + (long) block - 1) / block);
-        final var bound = 7L + 8 + length + length / 255 + blocks * (4 + 16);
+        // The header with its content size, then the end mark and the content checksum.
+        final var bound = 15L + 8 + length + length / 255 + blocks * (4 + 16);
         if (bound > Blocks.MAX) {
             throw new IllegalArgumentException("Input too large for one LZ4 frame array: " + length);
         }
@@ -223,11 +224,18 @@ public final class Frame {
             var op = position;
             INT.set(output, op, MAGIC);
             op += 4;
-            final var flag = 0x40 | 0x20 | (checksum ? 0x04 : 0);
+            // The content size lets a reader size its output once instead of guessing and growing it. As in the
+            // reference encoder, an empty input has none: a declared size of 0 reads as unknown.
+            final var sized = length > 0;
+            final var flag = 0x40 | 0x20 | (sized ? 0x08 : 0) | (checksum ? 0x04 : 0);
             output[op] = (byte) flag;
             output[op + 1] = (byte) (code(block) << 4);
-            output[op + 2] = (byte) check(output, op, 2);
-            op += 3;
+            final var descriptor = sized ? 10 : 2;
+            if (sized) {
+                LONG.set(output, op + 2, (long) length);
+            }
+            output[op + descriptor] = (byte) check(output, op, descriptor);
+            op += descriptor + 1;
             var cursor = offset;
             final var end = offset + length;
             while (cursor < end) {

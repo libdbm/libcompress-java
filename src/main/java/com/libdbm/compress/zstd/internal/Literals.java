@@ -17,7 +17,8 @@ final class Literals {
     private final BitReader reader = new BitReader();
     private final int[] weights = new int[MAX_WEIGHTS + 1];
     private final int[] counts = new int[12];
-    private byte[] buffer = new byte[Frame.MAX_BLOCK];
+    // 16 bytes of slack let the sequence fast loop copy 16-byte literal runs (including run == 0) unconditionally.
+    private byte[] buffer = new byte[Frame.MAX_BLOCK + 16];
     private boolean tree;
 
     /** The literals: the input for raw literals, an internal buffer otherwise. */

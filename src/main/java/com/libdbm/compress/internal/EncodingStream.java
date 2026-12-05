@@ -52,6 +52,10 @@ public abstract class EncodingStream extends OutputStream {
         } catch (final IOException error) {
             failure = error;
             throw error;
+        } catch (final RuntimeException error) {
+            // An unchecked failure leaves the sink as incomplete as a checked one does.
+            failure = new IOException(error);
+            throw error;
         }
     }
 

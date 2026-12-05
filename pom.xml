@@ -6,7 +6,7 @@
 
   <groupId>com.libdbm</groupId>
   <artifactId>libcompress</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
   <packaging>jar</packaging>
 
   <name>libcompress</name>
@@ -46,6 +46,7 @@
     <javadoc.version>3.12.0</javadoc.version>
     <source.version>3.4.0</source.version>
     <jmh.version>1.37</jmh.version>
+    <brotli.version>0.1.2</brotli.version>
     <exec.version>3.5.1</exec.version>
     <gpg.version>3.2.8</gpg.version>
     <central.version>0.12.0</central.version>
@@ -177,6 +178,13 @@
           <groupId>org.openjdk.jmh</groupId>
           <artifactId>jmh-core</artifactId>
           <version>${jmh.version}</version>
+          <scope>test</scope>
+        </dependency>
+        <!-- The reference Brotli decoder for BrotliBenchmark. -->
+        <dependency>
+          <groupId>org.brotli</groupId>
+          <artifactId>dec</artifactId>
+          <version>${brotli.version}</version>
           <scope>test</scope>
         </dependency>
       </dependencies>

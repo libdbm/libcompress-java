@@ -1,7 +1,10 @@
 package com.libdbm.compress.brotli.internal;
 
+import static com.libdbm.compress.internal.Views.LONG;
+
 import java.util.Arrays;
 import com.libdbm.compress.internal.Malformed;
+import com.libdbm.compress.internal.Matches;
 
 /**
  * The decoder state a Brotli stream carries from meta-block to meta-block (the window and the last four distances),
@@ -22,15 +25,25 @@ final class State {
     /** The literal context of the four modes (section 7.1): {@code CONTEXTS[mode * 512 + p1] | [... + 256 + p2]}. */
     private static final byte[] CONTEXTS = contexts();
 
+    /**
+     * Packed insert-and-copy command table (704 entries): bits 0-15 hold {@code insertBase}, bits 16-20
+     * {@code insertBits}, bits 21-32 {@code copyBase}, bits 33-37 {@code copyBits}, and bit 63 is set when the
+     * command reuses the last distance ({@code cell < 2}).
+     */
+    private static final long[] COMMANDS = commands();
+
     /** A count larger than any meta-block, for a category with one block type. */
     private static final int UNBOUNDED = 1 << 28;
 
     /** The largest backward distance (section 9.1). */
-    private final int window;
+    private int window;
 
     /** The last four distances, the latest at {@code ring[(index - 1) & 3]}. */
     private final int[] ring = {16, 15, 11, 4};
     private int index;
+
+    /** Reusable work buffers for building prefix tables across meta-blocks and pages. */
+    private final Prefix.Scratch scratch = new Prefix.Scratch();
 
     /**
      * The state of a stream with {@code WBITS} {@code bits}.
@@ -39,6 +52,16 @@ final class State {
      */
     State(final int bits) {
         this.window = (1 << bits) - 16;
+    }
+
+    /** Resets the window and distance ring for a new stream, reusing the scratch buffers. */
+    void reset(final int bits) {
+        this.window = (1 << bits) - 16;
+        ring[0] = 16;
+        ring[1] = 15;
+        ring[2] = 11;
+        ring[3] = 4;
+        index = 0;
     }
 
     /**
@@ -75,38 +98,43 @@ final class State {
         private final int types;
         private final Prefix kinds;
         private final Prefix counts;
-        private int count;
-        private int type;
+        int count;
+        int type;
         private int previous = 1;
 
-        private Category(final BitReader reader) {
+        private Category(final BitReader reader, final Prefix.Scratch scratch) {
             this.types = count(reader);
             if (types < 2) {
                 this.kinds = null;
                 this.counts = null;
                 this.count = UNBOUNDED;
             } else {
-                this.kinds = Prefix.read(reader, types + 2);
-                this.counts = Prefix.read(reader, 26);
+                this.kinds = Prefix.read(reader, types + 2, 8, scratch);
+                this.counts = Prefix.read(reader, 26, 8, scratch);
                 this.count = length(reader, counts);
             }
+        }
+
+        /** Switches to the next block type when {@link #count} reaches zero. */
+        void advance(final BitReader reader) {
+            final var symbol = kinds.read(reader);
+            var value = switch (symbol) {
+                case 0 -> previous;
+                case 1 -> type + 1;
+                default -> symbol - 2;
+            };
+            if (value >= types) {
+                value -= types;
+            }
+            previous = type;
+            type = value;
+            count = length(reader, counts);
         }
 
         /** Takes one element of the current block, reading a block switch command first when the block is spent. */
         int take(final BitReader reader) {
             if (count == 0) {
-                final var symbol = kinds.read(reader);
-                var value = switch (symbol) {
-                    case 0 -> previous;
-                    case 1 -> type + 1;
-                    default -> symbol - 2;
-                };
-                if (value >= types) {
-                    value -= types;
-                }
-                previous = type;
-                type = value;
-                count = length(reader, counts);
+                advance(reader);
             }
             count--;
             return type;
@@ -129,9 +157,13 @@ final class State {
 
     /** Reads a context map of {@code size} entries over {@code trees} trees (section 7.3). */
     static byte[] map(final BitReader reader, final int size, final int trees) {
+        return map(reader, size, trees, new Prefix.Scratch());
+    }
+
+    private static byte[] map(final BitReader reader, final int size, final int trees, final Prefix.Scratch scratch) {
         final var map = new byte[size];
         final var run = reader.bit() == 1 ? reader.bits(4) + 1 : 0;
-        final var code = Prefix.read(reader, trees + run);
+        final var code = Prefix.read(reader, trees + run, 8, scratch);
         var i = 0;
         while (i < size) {
             final var symbol = code.read(reader);
@@ -195,6 +227,9 @@ final class State {
      * room for them, after reading the rest of its header (section 9.2). The bytes before {@code at} are the stream's
      * history: at least as many as the window, or all of the stream when it is shorter.
      *
+     * <p>The prefix-table lookups are written out in place: this method is large enough to use up C2's inlining
+     * budget, and a shared lookup method was then compiled as a call at most of its sites.
+     *
      * @param reader the input, after the meta-block header
      * @param output the history and the destination
      * @param at the first byte written
@@ -203,9 +238,9 @@ final class State {
      * @return the position after the meta-block
      */
     int compressed(final BitReader reader, final byte[] output, final int at, final long produced, final int length) {
-        final var literals = new Category(reader);
-        final var commands = new Category(reader);
-        final var distances = new Category(reader);
+        final var literals = new Category(reader, scratch);
+        final var commands = new Category(reader, scratch);
+        final var distances = new Category(reader, scratch);
         final var postfix = reader.bits(2);
         final var direct = reader.bits(4) << postfix;
         final var modes = new int[literals.types];
@@ -213,51 +248,263 @@ final class State {
             modes[i] = reader.bits(2) << 9;
         }
         final var literalTrees = count(reader);
-        final var literalMap = literalTrees >= 2 ? map(reader, literals.types << 6, literalTrees)
-                : new byte[literals.types << 6];
+        final var literalMap = literalTrees >= 2 ? map(reader, literals.types << 6, literalTrees, scratch) : null;
         final var distanceTrees = count(reader);
-        final var distanceMap = distanceTrees >= 2 ? map(reader, distances.types << 2, distanceTrees)
-                : new byte[distances.types << 2];
+        final var distanceMap = distanceTrees >= 2 ? map(reader, distances.types << 2, distanceTrees, scratch) : null;
+        final var literalRoot = literalTrees == 1 ? Prefix.SINGLE_LITERAL_ROOT : Prefix.LITERAL_ROOT;
         final var literalCodes = new Prefix[literalTrees];
         for (var i = 0; i < literalTrees; i++) {
-            literalCodes[i] = Prefix.read(reader, 256);
+            literalCodes[i] = Prefix.read(reader, 256, literalRoot, scratch);
         }
         final var commandCodes = new Prefix[commands.types];
         for (var i = 0; i < commands.types; i++) {
-            commandCodes[i] = Prefix.read(reader, 704);
+            commandCodes[i] = Prefix.read(reader, 704, Prefix.COMMAND_ROOT, scratch);
         }
         final var alphabet = 16 + direct + (48 << postfix);
         final var distanceCodes = new Prefix[distanceTrees];
         for (var i = 0; i < distanceTrees; i++) {
-            distanceCodes[i] = Prefix.read(reader, alphabet);
+            distanceCodes[i] = Prefix.read(reader, alphabet, Prefix.DISTANCE_ROOT, scratch);
+        }
+        final Prefix[] literalTable;
+        if (literalMap != null) {
+            literalTable = new Prefix[literalMap.length];
+            for (var i = 0; i < literalMap.length; i++) {
+                literalTable[i] = literalCodes[literalMap[i] & 0xFF];
+            }
+        } else {
+            literalTable = null;
+        }
+        final var distanceTable = new Prefix[distances.types << 2];
+        if (distanceMap != null) {
+            for (var i = 0; i < distanceMap.length; i++) {
+                distanceTable[i] = distanceCodes[distanceMap[i] & 0xFF];
+            }
+        } else {
+            Arrays.fill(distanceTable, distanceCodes[0]);
         }
 
+        final var data = reader.data;
+        final var safe = reader.end - 16;
+        final var limit = at + length;
         final var mask = (1 << postfix) - 1;
         final var origin = produced - at;
+        final var singleLiteral = literalCodes[0];
         var position = at;
         var remaining = length;
+        var next = reader.next;
+        var bits = reader.hold;
+        var have = reader.count;
+
         while (remaining > 0) {
-            final var command = commandCodes[commands.take(reader)].read(reader);
-            final var cell = command >> 6;
-            final var insertCode = Tables.INSERT_CELLS[cell] + ((command >> 3) & 7);
-            final var copyCode = Tables.COPY_CELLS[cell] + (command & 7);
-            final var insert = Tables.INSERT_BASE[insertCode] + reader.bits(Tables.INSERT_BITS[insertCode]);
-            final var copy = Tables.COPY_BASE[copyCode] + reader.bits(Tables.COPY_BITS[copyCode]);
+            final long command;
+            final int insert;
+            final int copy;
+            if (next <= safe) {
+                if (commands.count == 0) {
+                    reader.sync(next, bits, have);
+                    commands.advance(reader);
+                    next = reader.next;
+                    bits = reader.hold;
+                    have = reader.count;
+                }
+                commands.count--;
+                if (next <= safe) {
+                    // Refill #1: >= 56 bits covers the command (<= 15) and the insert extra bits (<= 24), 39 bits; next
+                    // advances by at most 7, leaving next <= end - 9, so a second refill for the copy extra bits is
+                    // still in bounds.
+                    bits |= (long) LONG.get(data, next) << have;
+                    next += (63 - have) >>> 3;
+                    have |= 56;
+                    final var tree = commandCodes[commands.type];
+                    final var table = tree.table;
+                    var entry = table[(int) bits & tree.mask];
+                    if (entry < 0) {
+                        entry = table[((entry >>> 16) & 0x7FFF) + ((int) (bits >>> tree.root) & (entry & 0x7F))];
+                    }
+                    bits >>>= entry;
+                    have -= entry & 0xF;
+                    command = COMMANDS[entry >>> 16];
+                    // The widths of the insert length's extra bits, then of the copy length's.
+                    final var width = (int) (command >>> 16) & 0x1F;
+                    insert = ((int) command & 0xFFFF) + ((int) bits & ((1 << width) - 1));
+                    bits >>>= width;
+                    have -= width;
+                    final var span = (int) (command >>> 33) & 0x1F;
+                    if (span != 0) {
+                        if (have < 24) {
+                            bits |= (long) LONG.get(data, next) << have;
+                            next += (63 - have) >>> 3;
+                            have |= 56;
+                        }
+                        copy = ((int) (command >>> 21) & 0xFFF) + ((int) bits & ((1 << span) - 1));
+                        bits >>>= span;
+                        have -= span;
+                    } else {
+                        copy = (int) (command >>> 21) & 0xFFF;
+                    }
+                } else {
+                    reader.sync(next, bits, have);
+                    command = COMMANDS[commandCodes[commands.type].read(reader)];
+                    insert = ((int) command & 0xFFFF) + reader.bits((int) (command >>> 16) & 0x1F);
+                    copy = ((int) (command >>> 21) & 0xFFF) + reader.bits((int) (command >>> 33) & 0x1F);
+                    next = reader.next;
+                    bits = reader.hold;
+                    have = reader.count;
+                }
+            } else {
+                reader.sync(next, bits, have);
+                command = COMMANDS[commandCodes[commands.take(reader)].read(reader)];
+                insert = ((int) command & 0xFFFF) + reader.bits((int) (command >>> 16) & 0x1F);
+                copy = ((int) (command >>> 21) & 0xFFF) + reader.bits((int) (command >>> 33) & 0x1F);
+                next = reader.next;
+                bits = reader.hold;
+                have = reader.count;
+            }
             if (insert > remaining) {
                 throw Malformed.format("Insert length exceeds MLEN");
             }
             if (insert > 0) {
-                var p1 = origin + position > 0 ? output[position - 1] & 0xFF : 0;
-                var p2 = origin + position > 1 ? output[position - 2] & 0xFF : 0;
-                final var end = position + insert;
-                while (position < end) {
-                    final var type = literals.take(reader);
-                    final var table = modes[type];
-                    final var context = CONTEXTS[table + p1] | CONTEXTS[table + 256 + p2];
-                    final var value = literalCodes[literalMap[(type << 6) + context] & 0xFF].read(reader);
-                    output[position++] = (byte) value;
-                    p2 = p1;
-                    p1 = value;
+                var left = insert;
+                while (left > 0) {
+                    if (literals.count == 0) {
+                        reader.sync(next, bits, have);
+                        literals.advance(reader);
+                        next = reader.next;
+                        bits = reader.hold;
+                        have = reader.count;
+                    }
+                    final var chunk = Math.min(left, literals.count);
+                    literals.count -= chunk;
+                    left -= chunk;
+                    final var stop = position + chunk;
+                    if (literalTable == null) {
+                        final var table = singleLiteral.table;
+                        final var bitmask = singleLiteral.mask;
+                        final var root = singleLiteral.root;
+                        // Unroll 3 literals per refill: 3 * 15 = 45 <= 56 bits, always safe even on subtables.
+                        while (position <= stop - 3 && next <= safe) {
+                            bits |= (long) LONG.get(data, next) << have;
+                            next += (63 - have) >>> 3;
+                            have |= 56;
+                            var entry = table[(int) bits & bitmask];
+                            if (entry < 0) {
+                                entry = table[((entry >>> 16) & 0x7FFF) + ((int) (bits >>> root) & (entry & 0x7F))];
+                            }
+                            bits >>>= entry;
+                            have -= entry & 0xF;
+                            output[position] = (byte) (entry >>> 16);
+                            entry = table[(int) bits & bitmask];
+                            if (entry < 0) {
+                                entry = table[((entry >>> 16) & 0x7FFF) + ((int) (bits >>> root) & (entry & 0x7F))];
+                            }
+                            bits >>>= entry;
+                            have -= entry & 0xF;
+                            output[position + 1] = (byte) (entry >>> 16);
+                            entry = table[(int) bits & bitmask];
+                            if (entry < 0) {
+                                entry = table[((entry >>> 16) & 0x7FFF) + ((int) (bits >>> root) & (entry & 0x7F))];
+                            }
+                            bits >>>= entry;
+                            have -= entry & 0xF;
+                            output[position + 2] = (byte) (entry >>> 16);
+                            position += 3;
+                        }
+                        while (position < stop && next <= safe) {
+                            if (have < 15) {
+                                bits |= (long) LONG.get(data, next) << have;
+                                next += (63 - have) >>> 3;
+                                have |= 56;
+                            }
+                            var entry = table[(int) bits & bitmask];
+                            if (entry < 0) {
+                                entry = table[((entry >>> 16) & 0x7FFF) + ((int) (bits >>> root) & (entry & 0x7F))];
+                            }
+                            bits >>>= entry;
+                            have -= entry & 0xF;
+                            output[position++] = (byte) (entry >>> 16);
+                        }
+                        if (position < stop) {
+                            reader.sync(next, bits, have);
+                            while (position < stop) {
+                                output[position++] = (byte) singleLiteral.read(reader);
+                            }
+                            next = reader.next;
+                            bits = reader.hold;
+                            have = reader.count;
+                        }
+                    } else {
+                        final var mode = modes[literals.type];
+                        final var upper = mode + 256;
+                        final var base = literals.type << 6;
+                        var last = origin + position > 0 ? output[position - 1] & 0xFF : 0;
+                        var prior = origin + position > 1 ? output[position - 2] & 0xFF : 0;
+                        while (position <= stop - 3 && next <= safe) {
+                            bits |= (long) LONG.get(data, next) << have;
+                            next += (63 - have) >>> 3;
+                            have |= 56;
+                            var tree = literalTable[base + (CONTEXTS[mode + last] | CONTEXTS[upper + prior])];
+                            var entry = tree.table[(int) bits & tree.mask];
+                            if (entry < 0) {
+                                entry = tree.table[((entry >>> 16) & 0x7FFF) + ((int) (bits >>> tree.root) & (entry & 0x7F))];
+                            }
+                            bits >>>= entry;
+                            have -= entry & 0xF;
+                            prior = last;
+                            last = entry >>> 16;
+                            output[position] = (byte) last;
+                            tree = literalTable[base + (CONTEXTS[mode + last] | CONTEXTS[upper + prior])];
+                            entry = tree.table[(int) bits & tree.mask];
+                            if (entry < 0) {
+                                entry = tree.table[((entry >>> 16) & 0x7FFF) + ((int) (bits >>> tree.root) & (entry & 0x7F))];
+                            }
+                            bits >>>= entry;
+                            have -= entry & 0xF;
+                            prior = last;
+                            last = entry >>> 16;
+                            output[position + 1] = (byte) last;
+                            tree = literalTable[base + (CONTEXTS[mode + last] | CONTEXTS[upper + prior])];
+                            entry = tree.table[(int) bits & tree.mask];
+                            if (entry < 0) {
+                                entry = tree.table[((entry >>> 16) & 0x7FFF) + ((int) (bits >>> tree.root) & (entry & 0x7F))];
+                            }
+                            bits >>>= entry;
+                            have -= entry & 0xF;
+                            prior = last;
+                            last = entry >>> 16;
+                            output[position + 2] = (byte) last;
+                            position += 3;
+                        }
+                        while (position < stop && next <= safe) {
+                            if (have < 15) {
+                                bits |= (long) LONG.get(data, next) << have;
+                                next += (63 - have) >>> 3;
+                                have |= 56;
+                            }
+                            final var tree = literalTable[base + (CONTEXTS[mode + last] | CONTEXTS[upper + prior])];
+                            var entry = tree.table[(int) bits & tree.mask];
+                            if (entry < 0) {
+                                entry = tree.table[((entry >>> 16) & 0x7FFF) + ((int) (bits >>> tree.root) & (entry & 0x7F))];
+                            }
+                            bits >>>= entry;
+                            have -= entry & 0xF;
+                            prior = last;
+                            last = entry >>> 16;
+                            output[position++] = (byte) last;
+                        }
+                        if (position < stop) {
+                            reader.sync(next, bits, have);
+                            while (position < stop) {
+                                final var context = CONTEXTS[mode + last] | CONTEXTS[upper + prior];
+                                final var value = literalTable[base + context].read(reader);
+                                output[position++] = (byte) value;
+                                prior = last;
+                                last = value;
+                            }
+                            next = reader.next;
+                            bits = reader.hold;
+                            have = reader.count;
+                        }
+                    }
                 }
                 remaining -= insert;
                 if (remaining == 0) {
@@ -266,24 +513,54 @@ final class State {
             }
             var code = 0;
             final int distance;
-            if (cell < 2) {
+            if (command < 0) {
                 distance = ring[(index - 1) & 3];
             } else {
-                final var type = distances.take(reader);
-                final var context = copy > 4 ? 3 : copy - 2;
-                code = distanceCodes[distanceMap[(type << 2) + context] & 0xFF].read(reader);
-                if (code < 16) {
-                    distance = ring[(index - 1 - SLOTS[code]) & 3] + DELTAS[code];
-                    if (distance <= 0) {
-                        throw Malformed.format("Invalid short distance code");
+                if (distances.count == 0) {
+                    reader.sync(next, bits, have);
+                    distances.advance(reader);
+                    next = reader.next;
+                    bits = reader.hold;
+                    have = reader.count;
+                }
+                distances.count--;
+                final var tree = distanceTable[(distances.type << 2) + (copy > 4 ? 3 : copy - 2)];
+                if (next <= safe) {
+                    // Refill: >= 56 bits covers distance code (<= 15) + extra bits (<= 24) = 39 bits.
+                    bits |= (long) LONG.get(data, next) << have;
+                    next += (63 - have) >>> 3;
+                    have |= 56;
+                    final var table = tree.table;
+                    var entry = table[(int) bits & tree.mask];
+                    if (entry < 0) {
+                        entry = table[((entry >>> 16) & 0x7FFF) + ((int) (bits >>> tree.root) & (entry & 0x7F))];
                     }
-                } else if (code < 16 + direct) {
-                    distance = code - 15;
+                    bits >>>= entry;
+                    have -= entry & 0xF;
+                    code = entry >>> 16;
+                    if (code < 16) {
+                        distance = ring[(index - 1 - SLOTS[code]) & 3] + DELTAS[code];
+                        if (distance <= 0) {
+                            throw Malformed.format("Invalid short distance code");
+                        }
+                    } else if (code < 16 + direct) {
+                        distance = code - 15;
+                    } else {
+                        final var value = code - direct - 16;
+                        final var extraBits = 1 + (value >>> (postfix + 1));
+                        final var offset = ((2 + ((value >>> postfix) & 1)) << extraBits) - 4;
+                        final var extra = (int) bits & ((1 << extraBits) - 1);
+                        bits >>>= extraBits;
+                        have -= extraBits;
+                        distance = ((offset + extra) << postfix) + (value & mask) + direct + 1;
+                    }
                 } else {
-                    final var value = code - direct - 16;
-                    final var bits = 1 + (value >> (postfix + 1));
-                    final var offset = ((2 + ((value >> postfix) & 1)) << bits) - 4;
-                    distance = ((offset + reader.bits(bits)) << postfix) + (value & mask) + direct + 1;
+                    reader.sync(next, bits, have);
+                    code = tree.read(reader);
+                    distance = distance(reader, code, direct, postfix, mask);
+                    next = reader.next;
+                    bits = reader.hold;
+                    have = reader.count;
                 }
             }
             final var reach = Math.min(origin + position, window);
@@ -301,42 +578,51 @@ final class State {
             if (copy > remaining) {
                 throw Malformed.format("Copy length exceeds MLEN");
             }
-            copy(output, position - distance, position, copy);
+            if (copy <= 16 && distance >= 8 && position <= limit - 16) {
+                final var from = position - distance;
+                LONG.set(output, position, (long) LONG.get(output, from));
+                LONG.set(output, position + 8, (long) LONG.get(output, from + 8));
+            } else {
+                Matches.copy(output, position, distance, copy, limit);
+            }
             position += copy;
             remaining -= copy;
         }
+        reader.sync(next, bits, have);
         return position;
     }
 
-    /**
-     * Copies {@code length} bytes from {@code from} to {@code to}, a later position; the two may overlap, when the
-     * copy repeats the bytes between them. An overlapping copy doubles: each step copies everything written so far,
-     * which repeats with the same period, so a run of {@code n} bytes takes about {@code log n} array copies.
-     *
-     * @param output the history and the destination
-     * @param from the first byte copied
-     * @param to the first byte written
-     * @param length the number of bytes
-     */
-    static void copy(final byte[] output, final int from, final int to, final int length) {
-        final var distance = to - from;
-        if (distance >= length) {
-            System.arraycopy(output, from, output, to, length);
-        } else if (distance == 1) {
-            Arrays.fill(output, to, to + length, output[from]);
-        } else if (length < 32) {
-            for (var i = 0; i < length; i++) {
-                output[to + i] = output[from + i];
+    private int distance(final BitReader reader, final int code, final int direct, final int postfix,
+            final int mask) {
+        if (code < 16) {
+            final var distance = ring[(index - 1 - SLOTS[code]) & 3] + DELTAS[code];
+            if (distance <= 0) {
+                throw Malformed.format("Invalid short distance code");
             }
-        } else {
-            // output[from, to + done) repeats with period distance, so it can be copied whole without overlap.
-            var done = 0;
-            while (done < length) {
-                final var size = Math.min(length - done, distance + done);
-                System.arraycopy(output, from, output, to + done, size);
-                done += size;
-            }
+            return distance;
         }
+        if (code < 16 + direct) {
+            return code - 15;
+        }
+        final var value = code - direct - 16;
+        final var extraBits = 1 + (value >>> (postfix + 1));
+        final var offset = ((2 + ((value >>> postfix) & 1)) << extraBits) - 4;
+        return ((offset + reader.bits(extraBits)) << postfix) + (value & mask) + direct + 1;
+    }
+
+    private static long[] commands() {
+        final var table = new long[704];
+        for (var command = 0; command < 704; command++) {
+            final var cell = command >> 6;
+            final var insertCode = Tables.INSERT_CELLS[cell] + ((command >> 3) & 7);
+            final var copyCode = Tables.COPY_CELLS[cell] + (command & 7);
+            table[command] = (long) Tables.INSERT_BASE[insertCode]
+                    | (long) Tables.INSERT_BITS[insertCode] << 16
+                    | (long) Tables.COPY_BASE[copyCode] << 21
+                    | (long) Tables.COPY_BITS[copyCode] << 33
+                    | (cell < 2 ? Long.MIN_VALUE : 0L);
+        }
+        return table;
     }
 
     private static byte[] contexts() {

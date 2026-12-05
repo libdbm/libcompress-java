@@ -85,6 +85,21 @@ class LZ4HadoopTests {
     }
 
     @Test
+    void testARawBlockReadAsAHugeHadoopBlockStillDecodesAsRaw() {
+        // The raw block starts F8 20 07 09 00 00 00 05: as Hadoop framing, a 4GB block whose first chunk of 5 bytes
+        // fits the input. The declared size fails the limit, which must not stop the raw decode.
+        final var data = new byte[64];
+        data[0] = 7;
+        data[1] = 9;
+        data[5] = 5;
+        System.arraycopy(Corpus.random(40, 1), 0, data, 6, 40);
+        final var block = RAW.compress(data);
+        assertArrayEquals(new byte[] {(byte) 0xF8, 0x20, 7, 9, 0, 0, 0, 5}, Arrays.copyOf(block, 8));
+        assertArrayEquals(data, HADOOP.decompress(block, data.length).value());
+        assertArrayEquals(data, HADOOP.decompress(block).value());
+    }
+
+    @Test
     void testInputThatIsNeitherFramingKeepsTheHadoopError() {
         final var data = frame(List.of(List.of(Corpus.read("canterbury/fields.c"))));
         final var truncated = Arrays.copyOf(data, data.length - 1);

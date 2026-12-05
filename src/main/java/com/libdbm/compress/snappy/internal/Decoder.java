@@ -3,10 +3,10 @@ package com.libdbm.compress.snappy.internal;
 import static com.libdbm.compress.internal.Views.INT;
 import static com.libdbm.compress.internal.Views.LONG;
 
-import java.util.Arrays;
 import com.libdbm.compress.internal.BlockDecompressor;
 import com.libdbm.compress.internal.Blocks;
 import com.libdbm.compress.internal.Malformed;
+import com.libdbm.compress.internal.Matches;
 import com.libdbm.compress.internal.Varint;
 
 /**
@@ -15,14 +15,39 @@ import com.libdbm.compress.internal.Varint;
  */
 public final class Decoder extends BlockDecompressor {
 
-    /** Input the fast loop keeps before the end: a tag and a literal of up to 60 bytes read as eight words. */
-    private static final int INPUT_SLACK = 65;
+    /** Input the fast loop keeps before the end: a 60-byte literal (61 bytes) plus a 4-byte copy (5 bytes) and word slack. */
+    private static final int INPUT_SLACK = 70;
 
     /**
-     * Output the fast loop keeps before the end: a copy of up to 64 bytes written as words writes at most 7 bytes
-     * past it; doubling a short pattern first writes less.
+     * Output the fast loop keeps before the end: a 60-byte literal followed immediately by a 64-byte copy written in
+     * 16-byte chunks writes at most 60 + 64 + 15 = 139 bytes.
      */
-    private static final int OUTPUT_SLACK = 71;
+    private static final int OUTPUT_SLACK = 139;
+
+    /**
+     * Branchless copy tag table indexed by the tag byte: bits 0-31 hold the little-endian offset mask (0xFF, 0xFFFF or
+     * 0xFFFFFFFF), bits 32-38 the copy length (1-64), and bits 48-58 the high offset bits for 1-byte copies.
+     */
+    private static final long[] COPY = table();
+
+    private static long[] table() {
+        final var table = new long[256];
+        for (var tag = 0; tag < 256; tag++) {
+            final var kind = tag & 3;
+            if (kind == 1) {
+                final var length = 4 + ((tag >>> 2) & 7);
+                final var high = (tag & 0xE0) << 3;
+                table[tag] = 0xFFL | (long) length << 32 | (long) high << 48;
+            } else if (kind == 2) {
+                final var length = (tag >>> 2) + 1;
+                table[tag] = 0xFFFFL | (long) length << 32;
+            } else if (kind == 3) {
+                final var length = (tag >>> 2) + 1;
+                table[tag] = 0xFFFF_FFFFL | (long) length << 32;
+            }
+        }
+        return table;
+    }
 
     /**
      * A decoder whose output never exceeds {@code limit} bytes.
@@ -153,15 +178,7 @@ public final class Decoder extends BlockDecompressor {
                         throw Malformed.format("Literal write exceeds output buffer");
                     }
                     final var run = (int) count;
-                    if (run <= 64 && limit - op - run >= 8 && end - ip - run >= 8) {
-                        var i = 0;
-                        do {
-                            LONG.set(output, op + i, (long) LONG.get(input, ip + i));
-                            i += 8;
-                        } while (i < run);
-                    } else {
-                        System.arraycopy(input, ip, output, op, run);
-                    }
+                    System.arraycopy(input, ip, output, op, run);
                     ip += run;
                     op += run;
                     continue;
@@ -198,33 +215,7 @@ public final class Decoder extends BlockDecompressor {
             if (length > limit - op) {
                 throw Malformed.format("Copy write exceeds output buffer");
             }
-            final var from = op - distance;
-            if (distance >= 8 && limit - op - length >= 8) {
-                var i = 0;
-                do {
-                    LONG.set(output, op + i, (long) LONG.get(output, from + i));
-                    i += 8;
-                } while (i < length);
-            } else if (distance >= length) {
-                System.arraycopy(output, from, output, op, length);
-            } else if (distance == 1) {
-                Arrays.fill(output, op, op + length, output[from]);
-            } else if (limit - op - length >= 8) {
-                // A short distance: the first 8 bytes one at a time, then 8 at a time from the nearest multiple of
-                // the distance at least 8 back, which holds the same bytes and is already written.
-                for (var i = 0; i < 8; i++) {
-                    output[op + i] = output[from + i];
-                }
-                final var step = distance * ((8 + distance - 1) / distance);
-                for (var i = 8; i < length; i += 8) {
-                    LONG.set(output, op + i, (long) LONG.get(output, op + i - step));
-                }
-            } else {
-                for (var i = 0; i < length; i++) {
-                    output[op + i] = output[from + i];
-                }
-            }
-            op += length;
+            op = Matches.copy(output, op, distance, length, limit);
         }
         if (op != limit) {
             throw Malformed.format("Decompressed size mismatch: expected " + size + ", got " + (op - position));
@@ -241,80 +232,140 @@ public final class Decoder extends BlockDecompressor {
      */
     private static long fast(final byte[] input, final int start, final int near, final byte[] output,
             final int position, final int first, final int full) {
+        final var table = COPY;
         var ip = start;
         var op = first;
         while (ip <= near && op <= full) {
-            final var tag = input[ip] & 0xFF;
-            final int length;
-            final int distance;
-            switch (tag & 3) {
-                case 0 -> {
-                    final var run = (tag >>> 2) + 1;
-                    if (run > 60) {
-                        return (long) ip << 32 | op;
-                    }
-                    // 8 bytes at a time; bytes written past the literal are overwritten later.
-                    var i = 0;
+            var word = (long) LONG.get(input, ip);
+            var tag = (int) word & 0xFF;
+            var kind = tag & 3;
+            if (kind == 0) {
+                final var run = (tag >>> 2) + 1;
+                if (run > 60) {
+                    return (long) ip << 32 | op;
+                }
+                // Up to 60 literal bytes in 16-byte chunks; bytes written past run are overwritten by the next element.
+                LONG.set(output, op, (long) LONG.get(input, ip + 1));
+                LONG.set(output, op + 8, (long) LONG.get(input, ip + 9));
+                if (run > 16) {
+                    var i = 16;
                     do {
                         LONG.set(output, op + i, (long) LONG.get(input, ip + 1 + i));
-                        i += 8;
+                        LONG.set(output, op + i + 8, (long) LONG.get(input, ip + 9 + i));
+                        i += 16;
                     } while (i < run);
-                    ip += run + 1;
-                    op += run;
+                }
+                ip += run + 1;
+                op += run;
+                // A literal is almost always followed immediately by a copy; INPUT_SLACK and OUTPUT_SLACK leave room
+                // for both, so fall straight into the copy loop without looping back.
+                word = (long) LONG.get(input, ip);
+                tag = (int) word & 0xFF;
+                kind = tag & 3;
+                if (kind == 0) {
                     continue;
                 }
-                case 1 -> {
-                    length = 4 + ((tag >> 2) & 7);
-                    distance = ((tag & 0xE0) << 3) | (input[ip + 1] & 0xFF);
-                    ip += 2;
+            }
+            while (true) {
+                // Copy #1: decoded from word (tag in byte 0, offset in bytes 1..4) without branching on kind.
+                final var entry = table[tag];
+                final var distance = (int) (entry >>> 48) + ((int) (word >>> 8) & (int) entry);
+                final var length = (int) (entry >>> 32) & 0x7F;
+                final var step = kind + (kind >>> 1) + (kind & 1);
+                ip += step;
+                if (distance <= 0 || distance > op - position) {
+                    throw invalid(distance, op - position);
                 }
-                case 2 -> {
-                    length = (tag >> 2) + 1;
-                    distance = (input[ip + 1] & 0xFF) | (input[ip + 2] & 0xFF) << 8;
-                    ip += 3;
+                op = copy(output, op, op - distance, distance, length);
+                if (op > full) {
+                    return (long) ip << 32 | op;
                 }
-                default -> {
-                    length = (tag >> 2) + 1;
-                    final var wide = Integer.toUnsignedLong((int) INT.get(input, ip + 1));
-                    distance = wide > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) wide;
-                    ip += 5;
+                // After a 1- or 2-byte copy (step <= 3), at least 5 bytes remain in word, enough for any next copy
+                // without another memory load from input.
+                if (step <= 3) {
+                    word >>>= step << 3;
+                    tag = (int) word & 0xFF;
+                    kind = tag & 3;
+                    if (kind == 0) {
+                        break;
+                    }
+                    final var entry2 = table[tag];
+                    final var distance2 = (int) (entry2 >>> 48) + ((int) (word >>> 8) & (int) entry2);
+                    final var length2 = (int) (entry2 >>> 32) & 0x7F;
+                    ip += kind + (kind >>> 1) + (kind & 1);
+                    if (distance2 <= 0 || distance2 > op - position) {
+                        throw invalid(distance2, op - position);
+                    }
+                    op = copy(output, op, op - distance2, distance2, length2);
+                }
+                if (ip > near || op > full) {
+                    return (long) ip << 32 | op;
+                }
+                word = (long) LONG.get(input, ip);
+                tag = (int) word & 0xFF;
+                kind = tag & 3;
+                if (kind == 0) {
+                    break;
                 }
             }
-            if (distance == 0 || distance > op - position) {
-                throw Malformed.format("Invalid offset: " + distance + " at position " + (op - position));
-            }
-            final var from = op - distance;
-            final var stop = op + length;
-            if (distance >= 8) {
-                // Each word read was written before, and bytes written past the copy are overwritten later.
-                var i = 0;
-                do {
-                    LONG.set(output, op + i, (long) LONG.get(output, from + i));
-                    i += 8;
-                } while (i < length);
-            } else if (distance == 1) {
-                // A run of one byte: that byte in every lane of a word, written a word at a time.
-                final var word = (output[from] & 0xFFL) * 0x0101010101010101L;
-                var i = 0;
-                do {
-                    LONG.set(output, op + i, word);
-                    i += 8;
-                } while (i < length);
-            } else {
-                // A pattern shorter than a word is doubled by word copies from the match start until it spans one:
-                // each copy leaves a whole number of periods valid. Then words are copied at that distance, a multiple
-                // of the period.
-                var to = op;
-                while (to - from < 8) {
-                    LONG.set(output, to, (long) LONG.get(output, from));
-                    to += to - from;
-                }
-                for (var at = from; to < stop; to += 8, at += 8) {
-                    LONG.set(output, to, (long) LONG.get(output, at));
-                }
-            }
-            op = stop;
         }
         return (long) ip << 32 | op;
+    }
+
+    /** Copies a match of 1-64 bytes with at least {@link #OUTPUT_SLACK} bytes of room past {@code op}. */
+    private static int copy(final byte[] output, final int op, final int from, final int distance,
+            final int length) {
+        final var stop = op + length;
+        if (distance >= 16) {
+            var i = 0;
+            do {
+                LONG.set(output, op + i, (long) LONG.get(output, from + i));
+                LONG.set(output, op + i + 8, (long) LONG.get(output, from + i + 8));
+                i += 16;
+            } while (i < length);
+        } else if (distance >= 8) {
+            var i = 0;
+            do {
+                LONG.set(output, op + i, (long) LONG.get(output, from + i));
+                i += 8;
+            } while (i < length);
+        } else {
+            overlap(output, op, from, distance, length);
+        }
+        return stop;
+    }
+
+    /** Copies a short-distance overlapping match (distance 1-7) with at least {@link #OUTPUT_SLACK} bytes of room. */
+    private static void overlap(final byte[] output, final int op, final int from, final int distance,
+            final int length) {
+        if (distance == 1) {
+            final var word = (output[from] & 0xFFL) * 0x0101010101010101L;
+            var i = 0;
+            do {
+                LONG.set(output, op + i, word);
+                LONG.set(output, op + i + 8, word);
+                i += 16;
+            } while (i < length);
+            return;
+        }
+        // Double the pattern span from from until it spans at least 16 bytes, then copy 16 bytes per iteration.
+        final var stop = op + length;
+        var to = op;
+        while (to < stop && to - from < 16) {
+            LONG.set(output, to, (long) LONG.get(output, from));
+            if (to - from >= 8) {
+                LONG.set(output, to + 8, (long) LONG.get(output, from + 8));
+            }
+            to += to - from;
+        }
+        for (var at = from; to < stop; to += 16, at += 16) {
+            LONG.set(output, to, (long) LONG.get(output, at));
+            LONG.set(output, to + 8, (long) LONG.get(output, at + 8));
+        }
+    }
+
+    private static Malformed invalid(final int distance, final int offset) {
+        final var reported = distance < 0 ? Integer.MAX_VALUE : distance;
+        return Malformed.format("Invalid offset: " + reported + " at position " + offset);
     }
 }

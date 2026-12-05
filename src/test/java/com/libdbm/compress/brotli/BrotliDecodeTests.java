@@ -134,6 +134,25 @@ class BrotliDecodeTests {
     }
 
     @Test
+    void testAOneShotDecodeGrowsAcrossMetaBlocksUpToTheLimit() {
+        // Far above the four-times-input first guess, and split into many meta-blocks, so the output grows several
+        // times between meta-blocks.
+        final var data = new byte[3 << 20];
+        final var line = "the quick brown fox jumps over the lazy dog 0123456789\n".getBytes();
+        for (var i = 0; i < data.length; i++) {
+            data[i] = (byte) (line[i % line.length] + (i % 7919 == 0 ? 1 : 0));
+        }
+        final var stream = CODEC.compress(data);
+        assertTrue(data.length > stream.length * 4L);
+        assertArrayEquals(data, CODEC.decompress(stream).value());
+        assertArrayEquals(data,
+                new BrotliCodec(BrotliOptions.defaults().withLimit(data.length)).decompress(stream).value());
+        final var capped = new BrotliCodec(BrotliOptions.defaults().withLimit(data.length - 1)).decompress(stream);
+        assertEquals(Kind.LIMIT, capped.error().kind());
+        assertEquals("Decompressed size exceeds the limit of " + (data.length - 1) + " bytes", capped.error().message());
+    }
+
+    @Test
     void testAnExpectedSizeAboveTheLimitIsCappedBeforeAllocating() {
         final var stream = Corpus.fixture("brotli/zeros.bin.q5.br");
         final var small = new BrotliCodec(BrotliOptions.defaults().withLimit(1000));

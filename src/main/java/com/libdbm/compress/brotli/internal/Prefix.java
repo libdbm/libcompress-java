@@ -7,13 +7,26 @@ import com.libdbm.compress.internal.Malformed;
  * A canonical prefix code (RFC 7932 section 3.2) with a two-level lookup table, and the readers of the simple and
  * complex code descriptions (sections 3.4 and 3.5).
  *
- * <p>Each table entry is {@code length << 16 | symbol}. A root entry for codes longer than the root is instead
- * {@code (16 + bits) << 16 | offset}: a second-level table of {@code 1 << bits} entries at {@code offset}, indexed by
- * the bits after the root.
+ * <p>A direct entry ({@code >= 0}) packs {@code symbol << 16 | length} with {@code length} in bits 0-3 and bits 4-5
+ * always zero, so {@code bits >>>= entry} shifts without masking and {@code entry >>> 16} yields the symbol. A link to
+ * a second-level subtable ({@code < 0}) has the sign bit set: {@code Integer.MIN_VALUE | offset << 16 | subMask}, where
+ * {@code subMask = (1 << subBits) - 1} fits in bits 0-6.
  */
 final class Prefix {
 
-    /** The root table width for the large alphabets (literals, commands, distances), as in the reference decoder. */
+    /** Root table width for multi-tree literals (9 bits = 512 entries, 2KB per tree). */
+    static final int LITERAL_ROOT = 9;
+
+    /** Root table width for a single literal tree (10 bits = 1024 entries, 4KB). */
+    static final int SINGLE_LITERAL_ROOT = 10;
+
+    /** Root table width for insert-and-copy command trees (10 bits = 1024 entries, 4KB). */
+    static final int COMMAND_ROOT = 10;
+
+    /** Root table width for distance trees (9 bits = 512 entries, 2KB). */
+    static final int DISTANCE_ROOT = 9;
+
+    /** Default root table width for small alphabets (block type/count and context maps). */
     private static final int ROOT = 8;
 
     /** The longest code a Brotli prefix code may have (section 3.5). */
@@ -26,12 +39,31 @@ final class Prefix {
     private static final int[] WIDTHS = {2, 2, 2, 3, 2, 2, 2, 4, 2, 2, 2, 3, 2, 2, 2, 4};
     private static final int[] VALUES = {0, 4, 3, 2, 0, 4, 3, 1, 0, 4, 3, 2, 0, 4, 3, 5};
 
-    private final int[] table;
-    private final int root;
+    private static final int[] SHAPE_2 = {1, 1};
+    private static final int[] SHAPE_3 = {1, 2, 2};
+    private static final int[] SHAPE_4A = {2, 2, 2, 2};
+    private static final int[] SHAPE_4B = {1, 2, 3, 3};
+
+    /** Reusable work arrays for building prefix tables without per-tree temporary allocations. */
+    static final class Scratch {
+        final int[] counts = new int[LONGEST + 1];
+        final int[] next = new int[LONGEST + 1];
+        final int[] lengthLengths = new int[18];
+        final int[] simpleSymbols = new int[4];
+        int[] codes = new int[704];
+        int[] lengths = new int[704];
+        int[] depths = new int[1 << COMMAND_ROOT];
+        int[] offsets = new int[1 << COMMAND_ROOT];
+    }
+
+    final int[] table;
+    final int root;
+    final int mask;
 
     private Prefix(final int[] table, final int root) {
         this.table = table;
         this.root = root;
+        this.mask = (1 << root) - 1;
     }
 
     /**
@@ -41,52 +73,72 @@ final class Prefix {
      * @return the code
      */
     static Prefix single(final int symbol) {
-        return new Prefix(new int[] {symbol}, 0);
+        return new Prefix(new int[] {symbol << 16}, 0);
     }
 
-    /**
-     * The code for {@code lengths} (0 for an unused symbol), which must be complete.
-     *
-     * @param lengths the code length of each symbol
-     * @param root the root table width
-     * @return the code
-     */
-    static Prefix of(final int[] lengths, final int root) {
-        final var counts = new int[LONGEST + 1];
+    private static Prefix of(final int[] lengths, final int alphabet, final int root, final Scratch scratch) {
+        final var counts = scratch.counts;
+        Arrays.fill(counts, 0);
         var longest = 0;
-        for (final var length : lengths) {
+        for (var i = 0; i < alphabet; i++) {
+            final var length = lengths[i];
             if (length != 0) {
                 counts[length]++;
-                longest = Math.max(longest, length);
+                if (length > longest) {
+                    longest = length;
+                }
             }
         }
-        final var next = new int[LONGEST + 1];
+        final var next = scratch.next;
         var code = 0;
-        for (var bits = 1; bits <= LONGEST; bits++) {
+        for (var bits = 1; bits <= longest; bits++) {
             next[bits] = code;
             code = (code + counts[bits]) << 1;
         }
         final var width = Math.min(longest, root);
         final var size = 1 << width;
         final var mask = size - 1;
-        // Bit-reversed codes, so a table index is the next bits as read.
-        final var codes = new int[lengths.length];
-        for (var symbol = 0; symbol < lengths.length; symbol++) {
+        if (scratch.codes.length < alphabet) {
+            scratch.codes = new int[alphabet];
+        }
+        final var codes = scratch.codes;
+        for (var symbol = 0; symbol < alphabet; symbol++) {
             final var length = lengths[symbol];
             if (length != 0) {
                 codes[symbol] = Integer.reverse(next[length]++) >>> (32 - length);
             }
         }
-        // One second-level table per root index, as deep as the longest code sharing it.
-        final var depths = new int[size];
-        for (var symbol = 0; symbol < lengths.length; symbol++) {
+        if (longest <= width) {
+            final var table = new int[size];
+            for (var symbol = 0; symbol < alphabet; symbol++) {
+                final var length = lengths[symbol];
+                if (length == 0) {
+                    continue;
+                }
+                final var entry = symbol << 16 | length;
+                final var step = 1 << length;
+                for (var i = codes[symbol]; i < size; i += step) {
+                    table[i] = entry;
+                }
+            }
+            return new Prefix(table, width);
+        }
+        if (scratch.depths.length < size) {
+            scratch.depths = new int[size];
+            scratch.offsets = new int[size];
+        }
+        final var depths = scratch.depths;
+        final var offsets = scratch.offsets;
+        Arrays.fill(depths, 0, size, 0);
+        for (var symbol = 0; symbol < alphabet; symbol++) {
             final var length = lengths[symbol];
             if (length > width) {
                 final var index = codes[symbol] & mask;
-                depths[index] = Math.max(depths[index], length);
+                if (length > depths[index]) {
+                    depths[index] = length;
+                }
             }
         }
-        final var offsets = new int[size];
         var total = size;
         for (var index = 0; index < size; index++) {
             if (depths[index] != 0) {
@@ -96,25 +148,30 @@ final class Prefix {
         }
         final var table = new int[total];
         for (var index = 0; index < size; index++) {
-            if (depths[index] != 0) {
-                table[index] = (16 + depths[index] - width) << 16 | offsets[index];
+            final var depth = depths[index];
+            if (depth != 0) {
+                final var subMask = (1 << (depth - width)) - 1;
+                table[index] = Integer.MIN_VALUE | offsets[index] << 16 | subMask;
             }
         }
-        for (var symbol = 0; symbol < lengths.length; symbol++) {
+        for (var symbol = 0; symbol < alphabet; symbol++) {
             final var length = lengths[symbol];
             if (length == 0) {
                 continue;
             }
-            final var entry = length << 16 | symbol;
+            final var entry = symbol << 16 | length;
             final var reversed = codes[symbol];
             if (length <= width) {
-                for (var i = reversed; i < size; i += 1 << length) {
+                final var step = 1 << length;
+                for (var i = reversed; i < size; i += step) {
                     table[i] = entry;
                 }
             } else {
                 final var index = reversed & mask;
-                final var end = offsets[index] + (1 << (depths[index] - width));
-                for (var i = offsets[index] + (reversed >> width); i < end; i += 1 << (length - width)) {
+                final var base = offsets[index];
+                final var end = base + (1 << (depths[index] - width));
+                final var step = 1 << (length - width);
+                for (var i = base + (reversed >> width); i < end; i += step) {
                     table[i] = entry;
                 }
             }
@@ -130,14 +187,12 @@ final class Prefix {
      */
     int read(final BitReader reader) {
         final var bits = reader.peek(LONGEST);
-        var entry = table[bits & ((1 << root) - 1)];
-        var length = entry >>> 16;
-        if (length > LONGEST) {
-            entry = table[(entry & 0xFFFF) + ((bits >>> root) & ((1 << (length - 16)) - 1))];
-            length = entry >>> 16;
+        var entry = table[bits & mask];
+        if (entry < 0) {
+            entry = table[((entry >>> 16) & 0x7FFF) + ((bits >>> root) & (entry & 0x7F))];
         }
-        reader.skip(length);
-        return entry & 0xFFFF;
+        reader.skip(entry & 0xF);
+        return entry >>> 16;
     }
 
     /**
@@ -148,17 +203,25 @@ final class Prefix {
      * @return the code
      */
     static Prefix read(final BitReader reader, final int alphabet) {
-        final var skip = reader.bits(2);
-        if (skip == 1) {
-            return simple(reader, alphabet);
-        }
-        return of(lengths(reader, alphabet, skip), ROOT);
+        return read(reader, alphabet, ROOT, new Scratch());
     }
 
-    private static Prefix simple(final BitReader reader, final int alphabet) {
+    /**
+     * Reads a prefix code over {@code alphabet} symbols with root width {@code root}, reusing {@code scratch}.
+     */
+    static Prefix read(final BitReader reader, final int alphabet, final int root, final Scratch scratch) {
+        final var skip = reader.bits(2);
+        if (skip == 1) {
+            return simple(reader, alphabet, root, scratch);
+        }
+        readLengths(reader, alphabet, skip, scratch);
+        return of(scratch.lengths, alphabet, root, scratch);
+    }
+
+    private static Prefix simple(final BitReader reader, final int alphabet, final int root, final Scratch scratch) {
         final var count = reader.bits(2) + 1;
         final var width = 32 - Integer.numberOfLeadingZeros(alphabet - 1);
-        final var symbols = new int[count];
+        final var symbols = scratch.simpleSymbols;
         for (var i = 0; i < count; i++) {
             final var symbol = reader.bits(width);
             if (symbol >= alphabet) {
@@ -175,15 +238,19 @@ final class Prefix {
             return single(symbols[0]);
         }
         final int[] shape = switch (count) {
-            case 2 -> new int[] {1, 1};
-            case 3 -> new int[] {1, 2, 2};
-            default -> reader.bit() == 0 ? new int[] {2, 2, 2, 2} : new int[] {1, 2, 3, 3};
+            case 2 -> SHAPE_2;
+            case 3 -> SHAPE_3;
+            default -> reader.bit() == 0 ? SHAPE_4A : SHAPE_4B;
         };
-        final var lengths = new int[alphabet];
+        if (scratch.lengths.length < alphabet) {
+            scratch.lengths = new int[alphabet];
+        }
+        final var lengths = scratch.lengths;
+        Arrays.fill(lengths, 0, alphabet, 0);
         for (var i = 0; i < count; i++) {
             lengths[symbols[i]] = shape[i];
         }
-        return of(lengths, ROOT);
+        return of(lengths, alphabet, root, scratch);
     }
 
     /**
@@ -191,7 +258,15 @@ final class Prefix {
      * (section 3.5). The lengths form a complete code.
      */
     static int[] lengths(final BitReader reader, final int alphabet, final int skip) {
-        final var lengthLengths = new int[18];
+        final var scratch = new Scratch();
+        readLengths(reader, alphabet, skip, scratch);
+        return Arrays.copyOf(scratch.lengths, alphabet);
+    }
+
+    private static void readLengths(final BitReader reader, final int alphabet, final int skip,
+            final Scratch scratch) {
+        final var lengthLengths = scratch.lengthLengths;
+        Arrays.fill(lengthLengths, 0);
         var space = 32;
         var used = 0;
         for (var i = skip; i < ORDER.length; i++) {
@@ -218,9 +293,13 @@ final class Prefix {
             }
             code = single(symbol);
         } else {
-            code = of(lengthLengths, 5);
+            code = of(lengthLengths, 18, 5, scratch);
         }
-        final var lengths = new int[alphabet];
+        if (scratch.lengths.length < alphabet) {
+            scratch.lengths = new int[alphabet];
+        }
+        final var lengths = scratch.lengths;
+        Arrays.fill(lengths, 0, alphabet, 0);
         final var full = 1 << LONGEST;
         var free = full;
         var symbol = 0;
@@ -262,6 +341,5 @@ final class Prefix {
         if (free != 0) {
             throw Malformed.format(free > 0 ? "Prefix code is incomplete" : "Prefix code is over-subscribed");
         }
-        return lengths;
     }
 }

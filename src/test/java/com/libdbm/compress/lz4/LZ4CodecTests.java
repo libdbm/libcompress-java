@@ -78,8 +78,8 @@ class LZ4CodecTests {
         final var with = FRAME.compress(data);
         final var without = new LZ4Codec(LZ4Options.defaults().withChecksum(false)).compress(data);
         assertEquals(with.length, without.length + 4);
-        assertEquals(0x64, with[4]);
-        assertEquals(0x60, without[4]);
+        assertEquals(0x6C, with[4]);
+        assertEquals(0x68, without[4]);
         roundTrip(new LZ4Codec(LZ4Options.defaults().withChecksum(false)), data, "without a checksum");
     }
 
@@ -87,7 +87,8 @@ class LZ4CodecTests {
     void testIncompressibleBlocksAreStored() {
         final var data = Corpus.random(1000);
         final var frame = FRAME.compress(data);
-        final var field = ByteBuffer.wrap(frame, 7, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+        // The first block field follows the 15-byte header, which declares the content size.
+        final var field = ByteBuffer.wrap(frame, 15, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
         assertEquals(data.length | 0x80000000, field);
     }
 

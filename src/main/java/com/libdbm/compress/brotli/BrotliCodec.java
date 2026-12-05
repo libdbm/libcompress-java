@@ -86,7 +86,7 @@ public final class BrotliCodec implements Codec {
 
     @Override
     public Result<byte[], ErrorDetails> decompress(final byte[] input) {
-        return Blocks.grow(decompressor(), input, options.limit(), Decoder.hint(input));
+        return new Decoder(options.limit()).whole(input, Decoder.hint(input));
     }
 
     @Override

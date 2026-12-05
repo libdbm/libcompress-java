@@ -7,7 +7,7 @@ has no runtime dependencies and uses no `Unsafe`, JNI or native code.
 <dependency>
   <groupId>com.libdbm</groupId>
   <artifactId>libcompress</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 

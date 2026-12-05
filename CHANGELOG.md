@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.1 - 2026-12-05
+
+Faster decoding, with no change to the public API, the error model or decoded output.
+
+- LZ4 frames declare their content size (FLG bit `0x08`), so a one-shot decode sizes its output once. The field is
+  optional in the LZ4 frame format and read by every conforming decoder, including the `lz4` tool. Empty input
+  still writes no size, as the reference encoder does. `Frame.bound` grows by 8 bytes.
+- Decoders: ZSTD sequence tables are packed into one `long` per state (about 7% faster on text); DEFLATE and GZIP
+  keep the bit state in locals and use power-of-two Huffman tables (4 to 6%); LZ4 copies the tail of a long
+  overlapping match 8 bytes at a time; Brotli, Snappy and LZ4 decode loops are rewritten, and all decoders share one
+  match copy that doubles its `arraycopy` for long overlaps.
+- `BrotliCodec.decompress(byte[])` grows its output between meta-blocks instead of restarting the decode.
+- The GZIP stream reader hands out the inflater's window instead of copying each block.
+- `XXH32` and `XXH64` `update` are 13% to 54% faster.
+- An encoding stream whose sink throws an unchecked exception stays failed, as it does for an `IOException`.
+
 ## 1.1.0 - 2026-11-30
 
 - Messages start with a capital letter, as in "Decompressed size exceeds the limit of 600 bytes".
